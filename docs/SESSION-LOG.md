@@ -23,6 +23,7 @@ Template:
 - Recorded all technical decisions D-005 … D-027 and the pending questions P-001 … P-006.
 - Wrote ARCHITECTURE, TESTING (5 tiers, coverage gates, AC-01 … AC-22 traceability), CONVENTIONS, ROADMAP (Steps 0–10 with checkpoints), the issue log and this journal.
 - `git init -b main`, `.gitignore`/`.gitattributes`, versioned docs-sync `pre-push` hook (`core.hooksPath`), and `CLAUDE.md` via `/init`.
+- Verified the hook in a throwaway clone with a throwaway remote. All 6 scenarios behaved as designed: pushing `main` → allowed; new branch with code but no docs → **refused**; code + docs → allowed; an update with code only → **refused**; tag push → allowed; branch delete → allowed.
 
 **State at end**
 - Bootstrap commit on `main` (no remote yet, IS-002). No code yet: the folders `src/`, `tests/` and `properties/` contain README placeholders only.
