@@ -6,9 +6,11 @@ using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Application.Ingestion;
 using ObservabilityPlatform.Infrastructure.Administration;
 using ObservabilityPlatform.Infrastructure.Audit;
 using ObservabilityPlatform.Infrastructure.Identity;
+using ObservabilityPlatform.Infrastructure.Ingestion;
 using ObservabilityPlatform.Infrastructure.Persistence;
 
 namespace ObservabilityPlatform.Infrastructure;
@@ -50,6 +52,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<ISourceQueries, SourceQueries>();
         services.AddScoped<ISourceCredentialStore, SourceCredentialStore>();
         services.AddScoped<IApiKeyUsageWriter, ApiKeyUsageWriter>();
+        services.AddSingleton<TransientFailureRetry>();
+        services.AddScoped<IEventStore, EventStore>();
         services.AddSingleton<BackgroundAuditFlusher>();
         services.AddHostedService<BackgroundAuditFlushService>();
 

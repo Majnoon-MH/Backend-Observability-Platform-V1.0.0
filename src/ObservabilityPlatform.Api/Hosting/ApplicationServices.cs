@@ -2,6 +2,8 @@ using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Application.Ingestion;
+using ObservabilityPlatform.Application.Ingestion.Sanitization;
 using ObservabilityPlatform.Application.Security;
 
 namespace ObservabilityPlatform.Api.Hosting;
@@ -28,7 +30,28 @@ internal static class ApplicationServices
         services.AddScoped<ChangeSourceStatusHandler>();
         services.AddScoped<CreateSourceKeyHandler>();
         services.AddScoped<RevokeSourceKeyHandler>();
+
+        services.AddOptions<IngestionOptions>()
+            .Bind(configuration.GetSection(IngestionOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<IngestionOptions>, IngestionOptionsValidator>();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<IngestionOptions>>().Value);
+        services.AddSingleton<AttributeNamePolicy>();
+        services.AddSingleton(SecretRedactor.Default);
+        services.AddSingleton<EventPayloadReader>();
+        services.AddScoped<IngestEventsHandler>();
         return services;
+    }
+}
+
+/// <summary>Fails startup on a broken <c>Ingestion</c> section instead of accepting events with wrong limits.</summary>
+public sealed class IngestionOptionsValidator : IValidateOptions<IngestionOptions>
+{
+    public ValidateOptionsResult Validate(string? name, IngestionOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var failures = options.Validate();
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }
 

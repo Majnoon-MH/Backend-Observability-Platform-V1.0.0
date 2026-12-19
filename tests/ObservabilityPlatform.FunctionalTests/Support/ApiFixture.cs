@@ -7,9 +7,9 @@ namespace ObservabilityPlatform.FunctionalTests.Support;
 
 /// <summary>
 /// Class fixture: the API with default test settings and its own cloned database, connected as the least-privilege
-/// application role like production (D-030).
+/// application role like production (D-030). A derived fixture adds settings for classes that need other limits.
 /// </summary>
-public sealed class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
+public class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
 {
     /// <summary>The allowlisted browser origin used by the default fixture.</summary>
     public const string AllowedOrigin = "http://localhost:5173";
@@ -37,13 +37,21 @@ public sealed class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _database = await Server.CreateDatabaseAsync();
-        _factory = new FunctionalApiFactory(
-            _database.ApplicationConnectionString,
-            new Dictionary<string, string?> { ["Cors:AllowedOrigins:0"] = AllowedOrigin });
+        var settings = new Dictionary<string, string?> { ["Cors:AllowedOrigins:0"] = AllowedOrigin };
+        foreach (var (key, value) in ExtraSettings)
+        {
+            settings[key] = value;
+        }
+
+        _factory = new FunctionalApiFactory(_database.ApplicationConnectionString, settings);
     }
+
+    /// <summary>Settings on top of the defaults, for a derived fixture.</summary>
+    protected virtual IReadOnlyDictionary<string, string?> ExtraSettings { get; } = new Dictionary<string, string?>();
 
     public async ValueTask DisposeAsync()
     {
+        GC.SuppressFinalize(this);
         if (_factory is not null)
         {
             await _factory.DisposeAsync();

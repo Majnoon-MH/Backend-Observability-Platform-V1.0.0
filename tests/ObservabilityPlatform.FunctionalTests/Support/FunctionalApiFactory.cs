@@ -11,7 +11,7 @@ namespace ObservabilityPlatform.FunctionalTests.Support;
 
 /// <summary>
 /// The API plus test-only paths: some fail on purpose, to exercise the real error pipeline; one is protected by the
-/// API-key policy (the ingestion endpoint arrives in Step 4); one declares no policy, to prove deny-by-default.
+/// API-key policy and shows what the scheme says about the caller; one declares no policy, to prove deny-by-default.
 /// </summary>
 public sealed class FunctionalApiFactory(string connectionString, IReadOnlyDictionary<string, string?>? settings = null)
     : PlatformApiFactory(connectionString, settings)

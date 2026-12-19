@@ -21,6 +21,7 @@ public static class AuditActions
     public const string AuthenticationFailed = "security.authentication_failed";
     public const string AccessDenied = "security.access_denied";
     public const string MfaRequired = "security.mfa_required";
+    public const string RateLimited = "security.rate_limited";
 
     private static readonly FrozenDictionary<string, AuditCategory> Categories = new Dictionary<string, AuditCategory>
     {
@@ -40,6 +41,7 @@ public static class AuditActions
         [AuthenticationFailed] = AuditCategory.Security,
         [AccessDenied] = AuditCategory.Security,
         [MfaRequired] = AuditCategory.Security,
+        [RateLimited] = AuditCategory.Security,
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     /// <summary>Every action, in the order of ARCHITECTURE section 9.6.</summary>
@@ -61,6 +63,7 @@ public static class AuditActions
         AuthenticationFailed,
         AccessDenied,
         MfaRequired,
+        RateLimited,
     ];
 
     public static bool IsKnown(string? action) => action is not null && Categories.ContainsKey(action);

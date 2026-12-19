@@ -66,10 +66,16 @@ public sealed class SecurityRecordingTests
         recorder.TokenRejected("expired token");
         recorder.AccessDenied(actor, "GET /api/v1/admin/sources", "missing permission sources.read");
         recorder.MfaRequired(actor, "POST /api/v1/admin/sources", "sources.manage needs a multi-factor sign-in");
+        recorder.RateLimited(AuditActor.ForSource(SourceId, "orders-api"), "POST /api/v1/ingest/events");
 
         var drafts = aggregator.TakeCompleted(includeCurrentMinute: true).Select(entry => entry.Draft).ToList();
         drafts.Select(draft => draft.Action).ShouldBe(
-            [AuditActions.AuthenticationFailed, AuditActions.AccessDenied, AuditActions.MfaRequired], ignoreOrder: true);
+            [AuditActions.AuthenticationFailed, AuditActions.AccessDenied, AuditActions.MfaRequired, AuditActions.RateLimited], ignoreOrder: true);
+        var limited = drafts.Single(draft => draft.Action == AuditActions.RateLimited);
+        limited.Actor.ShouldBe(AuditActor.ForSource(SourceId, "orders-api"));
+        limited.TargetId.ShouldBe("POST /api/v1/ingest/events");
+        limited.Outcome.ShouldBe(AuditOutcome.Denied);
+        limited.Note.ShouldBe(SecurityEventRecorder.RateLimitedNote);
         var denied = drafts.Single(draft => draft.Action == AuditActions.AccessDenied);
         denied.TargetType.ShouldBe(AuditTargets.Endpoint);
         denied.TargetId.ShouldBe("GET /api/v1/admin/sources");
@@ -99,6 +105,8 @@ public sealed class SecurityRecordingTests
         HttpRequestContext.Normalize(IPAddress.IPv6Loopback).ShouldBe(IPAddress.IPv6Loopback);
         HttpRequestContext.Normalize(null).ShouldBeNull();
     }
+
+    private static readonly Guid SourceId = Guid.Parse("0193f4a0-0000-7000-8000-000000000005");
 
     private static (SecurityEventRecorder Recorder, SecurityEventAggregator Aggregator) Recorder()
     {

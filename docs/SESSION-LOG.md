@@ -14,6 +14,33 @@ Template:
 
 ---
 
+## 2026-12-19: Session 5 · PC MEH-D · Step 4 → CP-04 · branch step/04-ingestion
+
+**Done**
+- Working without questions (the user's standing instruction), with the Recommended options recorded as decided by Claude: D-042 (each event read on its own), D-043 (sanitizer), D-044 (body limits), D-045 (per-source rate limiting), D-046 (bulk insert and deadlock retry), D-047 (access rules in OpenAPI).
+- **Ingestion:** `POST /api/v1/ingest/events` with the source's API key: the submission rules (1–500 events), per-event validation that collects every reason, partial acceptance, duplicates (stored, repeated in the batch, or sent concurrently) reported as `Duplicate`, the source taken only from the key.
+- **Sanitizer:** sensitive attribute names, an optional allowlist, and ordered detectors for private keys, JWTs, `obs_` keys, access-key formats, auth headers, bearer/basic credentials, URL passwords, `password=` assignments, card numbers and e-mail addresses; idempotent, counted, reported per field.
+- **Storage:** one `unnest` insert per submission in `eventId` order with `ON CONFLICT DO NOTHING RETURNING id`, retried on deadlocks and serialization failures.
+- **Protection:** 64 KiB / 5 MiB body limits (declared length, Kestrel per request, bounded read), per-source token bucket with `429` + `Retry-After` and the new `security.rate_limited` record; the OpenAPI document declares the `Bearer` and `ApiKey` schemes, and each operation carries its permission and MFA rule.
+- **Tests:** unit (reader, handler, detectors with a property test, name policy, settings, retry, limits, JSON reading, rate limiting, the documented request shape), integration (every column, duplicates, 500 in order, 6 concurrent submissions without a deadlock, a forced deadlock retried), functional (ingestion, rate limits, the authorization matrix with sources, OpenAPI security, secret canaries), E2E (Workflow A, Kestrel limits), smoke (`401` with an `ApiKey` challenge, the ingestion round trip with `SMOKE_INGEST_KEY`).
+- Logged IS-021 to IS-024: the "1 seconds" wording, the test server's missing body limit, an E2E run that outlived the session (stopped by PID and rerun with a log file), and two wrong test expectations.
+
+**State at end**
+- Step 4 committed on `step/04-ingestion` (code and tests, then docs), merged into `main` with `--no-ff` and tagged **`cp-04`** locally (nothing pushed, D-028).
+- Test results: build 0 warnings (Debug and Release); unit 1,144, integration 108, functional 205, E2E 27, smoke 5 (against a fresh Compose stack, with a smoke key), all green; the sign-in, realm and ingestion E2E classes also pass against Compose (24).
+- Coverage: line 99.93% / branch 98.45%; Ingestion 100% / 98.35%; Identity and access 100% / 96.75%; Audit writer 99.48% / 97.62%; Domain 100% / 99.65%.
+- The Compose stack is stopped and its volume kept; it now holds a `Smoke checks …` source with one smoke event.
+
+**Next**
+- Step 5 (event search and details) on `step/05-event-search` from `main`, then Steps 6 to 10 in order, without questions.
+
+**Open questions for the user** (none blocks the work)
+- Review the decisions taken without you: D-030 to D-047 (DECISIONS.md). Any of them can be overruled.
+- IS-007 permanent fix on this PC (needs an administrator): restore the Windows default dynamic port range (Recommended · Cleanest), or keep per-PC port overrides in `.env` (Fastest).
+- P-006 and P-007 (front-end) are for when front-end work starts: token handling in the browser (BFF, Recommended · Cleanest; or PKCE in the browser, Fastest) and where the front-end code lives (separate repository, Recommended · Cleanest; or `src/web/`, Fastest).
+
+---
+
 ## 2026-12-19: Session 4 · PC MEH-D · Step 3 → CP-03 · branch step/03-identity-access
 
 **Done**

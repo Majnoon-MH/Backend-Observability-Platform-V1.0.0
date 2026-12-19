@@ -15,6 +15,10 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-024 | Two new unit tests had wrong expectations: the ProblemDetails writer needs the options services, and System.Text.Json reports the position of the offending byte | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 4 · MEH-D |
+| IS-023 | The session ended during an E2E run: the test process kept running with its containers, and its result was lost | Tooling | Low | Fixed (2026-12-19) | 2026-12-19 · Step 4 · MEH-D |
+| IS-022 | The in-process test server has no server-side body limit, so a body without `Content-Length` is not stopped on endpoints that use framework binding | Tooling | Low | Workaround (bounded read in ingestion; Kestrel checked in E2E) | 2026-12-19 · Step 4 · MEH-D |
+| IS-021 | The `429` message said "Retry after 1 seconds" | Bug | Low | Fixed (2026-12-19, before commit) | 2026-12-19 · Step 4 · MEH-D |
 | IS-020 | Another project's mutation-testing run shared the Docker VM: two functional tests timed out (passed on rerun) and an E2E image build ran past 25 minutes | Env | Medium | Workaround | 2026-12-19 · Step 3 · MEH-D |
 | IS-019 | A planned "HTTPS metadata in Production" startup check would have stopped the E2E stack and TLS-proxy deployments | Bug | Medium | Fixed (2026-12-19, before commit) | 2026-12-19 · Step 3 · MEH-D |
 | IS-018 | Functional tests compared stored audit JSON as text; PostgreSQL `jsonb` normalizes spacing and key order | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 3 · MEH-D |
@@ -37,6 +41,31 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-024: Wrong expectations in two new unit tests
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 4, PC `MEH-D`
+- **Symptom:** `RequestLimitsTests.ADeclaredLengthAboveTheLimit_…` failed with "Unable to resolve service for type `IOptions<ProblemDetailsOptions>`"; `JsonRequestBodyTests.MalformedJson_…` expected position 12 for `"events": tru` and got 15.
+- **Root cause:** The test's service collection called `AddProblemDetails()` without `AddOptions()` (the host adds it); System.Text.Json reports the byte where the literal stops matching, not where it starts. The product code was correct.
+- **Fix:** The test adds `AddOptions()`; the expectation is 15.
+- **Verification:** Unit tier green (1,139).
+
+### IS-023: An E2E run outlived its session
+- **Type:** Tooling · **Severity:** Low · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 4, PC `MEH-D`
+- **Symptom:** After the session was interrupted during `dotnet test --project tests/ObservabilityPlatform.E2ETests`, the test process and its containers (API, Keycloak, PostgreSQL, Ryuk) kept running, and the result could no longer be read.
+- **Root cause:** The test host is a separate process; ending the session didn't stop it.
+- **Fix:** Stopped only that run's two processes (by PID), let Ryuk remove its containers, and ran E2E again in the background with its output written to a file. Long runs now always write to a log file. Another project's test processes on the same PC were left alone.
+- **Verification:** `docker ps` showed the E2E containers gone; the rerun's log has the result.
+
+### IS-022: No server-side body limit in the in-process test server
+- **Type:** Tooling · **Severity:** Low · **Status:** Workaround · **Found:** 2026-12-19, Step 4, PC `MEH-D`
+- **Symptom:** A functional test that posted a 64 KiB+ source description through `PostAsJsonAsync` (no `Content-Length`) reached the endpoint instead of getting `413`.
+- **Root cause:** `Microsoft.AspNetCore.TestHost` has no `IHttpMaxRequestBodySizeFeature`, so only a declared length is checked there. Kestrel has the feature, and `RequestBodyLimitMiddleware` sets it per request (D-044).
+- **Workaround:** The ingestion endpoint counts bytes as it reads, so its limit holds on every host (functional test with an undeclared length). Functional tests of other endpoints declare the length; the E2E tier proves that Kestrel refuses undeclared bodies over both limits (`IngestionWorkflowTests.Kestrel_…`).
+
+### IS-021: "Retry after 1 seconds"
+- **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-19, before commit) · **Found:** 2026-12-19, Step 4, PC `MEH-D`
+- **Symptom:** The `429` problem's detail would have read "Retry after 1 seconds." for a one-second wait (the default bucket refills every second).
+- **Fix:** Singular for 1 second. **Verification:** `RateLimitTests` checks the detail text.
 
 ### IS-020: A second project's test run saturated the shared Docker VM
 - **Type:** Env · **Severity:** Medium · **Status:** Workaround · **Found:** 2026-12-19, Step 3, PC `MEH-D`

@@ -42,7 +42,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 |---|---|---|
 | **CP-01** ✅ | Local stack (`docker compose`), health endpoints, OpenAPI document, Keycloak realm with test users | **Reached 2026-12-19.** No business endpoints yet |
 | **CP-03** ✅ | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | **Reached 2026-12-19.** Start real auth integration here |
-| **CP-04** | Event ingestion (only for generating test data; the UI doesn't call it) | Use it to seed realistic data |
+| **CP-04** ✅ | Event ingestion (only for generating test data; the UI doesn't call it) | **Reached 2026-12-19.** Use it to seed realistic data (§11) |
 | **CP-05** | **Events** list, filters and details | |
 | **CP-06** | **Incidents** list, details, related events, status changes and history | |
 | **CP-07** | **Overview** summary metrics | |
@@ -95,6 +95,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | Errors | RFC 9457 ProblemDetails: `type` (`urn:observability:problem:<code>`), **`code`**, `title`, `status`, `detail`, `traceId`, `correlationId`, and `errors: { field: [messages] }` for validation |
 | Correlation | Every response carries `X-Correlation-ID`. Show `traceId` and `correlationId` on error screens ("quote this to support") |
 | Rate limits | `429` with `Retry-After` (seconds). Back off; don't retry in a loop |
+| Body size | At most 64 KiB per request (`413 payload-too-large`); only ingestion accepts more |
 | Concurrency | Incident status changes send `expectedVersion`. A `409` with `concurrency-conflict` means someone else changed it first: reload and let the user retry |
 | Out of scope | Records outside your access return **`404`**, not `403`. Say "not found or you don't have access" |
 
@@ -299,6 +300,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-01 | Error table: added the generic `conflict` code (409), which was defined but missing from the table. A unit test now keeps this table in sync with the API's error codes. |
 | 2026-12-19 | CP-01 | CP-01 reached: the local stack (§11), health endpoints, the OpenAPI document (Development) and the Keycloak realm are real and tested; the issuer is verified as `http://localhost:8081/realms/observability`. Note on reserved ports added to §11. No endpoint contract changed. |
 | 2026-12-19 | CP-02 | Domain model and database exist; still no business endpoint. Data rules now fixed and tested, added to §9: endpoints are normalized templates, attribute values are always strings, `�` may replace characters that can't be stored, source-name rules (unique ignoring case). §11: the local database must be recreated once (`down -v`) after updating to CP-02. `/health/ready` now also returns `503` while the database schema isn't up to date. |
+| 2026-12-19 | CP-04 | **Ingestion is real:** `POST /api/v1/ingest/events` with `Authorization: ApiKey obs_<keyId>_<secret>` (contract in ARCHITECTURE §7.1; the UI doesn't call it, use it to create test data, §11). Stored text may contain redaction markers such as `[REDACTED:secret]`, and e-mail local parts become `***`: show them as they are. New security-log action `security.rate_limited` (actor: a source), for the security view in CP-08. Every request body is limited to 64 KiB (`413 payload-too-large`). The OpenAPI document now declares the `Bearer` and `ApiKey` schemes, and each operation carries `x-required-permission` and `x-requires-mfa`, which generated clients and the UI can use to hide actions. |
 | 2026-12-19 | CP-03 | **First real endpoints:** `GET /me` and source administration (§8, §10 sketches now real). MFA is recognized from `amr` (D-037), with **no `acr_values` step-up**: on `mfa-required`, offer a new sign-in (§5). New people get no roles (§5). The key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke` with the key's `id` (not its public `keyId`). `401` answers carry `WWW-Authenticate: Bearer`. Auditors don't get exception details (D-036). Dev users: `e2e-admin-nootp` added; TOTP keys for the dev admins in §11. **Recreate the local volume once** so Keycloak imports the new realm (§11). |
 
 ## 14. Open requests (front-end → backend)
