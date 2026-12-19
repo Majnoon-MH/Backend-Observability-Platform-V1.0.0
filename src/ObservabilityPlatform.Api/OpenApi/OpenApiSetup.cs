@@ -11,15 +11,18 @@ internal static class OpenApiSetup
     public static IServiceCollection AddPlatformOpenApi(this IServiceCollection services, IConfiguration configuration)
     {
         services.AddOptions<OpenApiSettings>().Bind(configuration.GetSection(OpenApiSettings.SectionName));
-        services.AddOpenApi(DocumentName, options => options.AddDocumentTransformer((document, _, _) =>
-        {
-            document.Info.Title = Title;
-            document.Info.Version = DocumentName;
-            document.Info.Description =
-                "Collects operational events from backend applications, groups repeated failures into incidents, " +
-                "and supports investigation and review. This document is the contract for the front-end (docs/hand-off.md).";
-            return Task.CompletedTask;
-        }));
+        services.AddOpenApi(DocumentName, options => options
+            .AddDocumentTransformer((document, _, _) =>
+            {
+                document.Info.Title = Title;
+                document.Info.Version = DocumentName;
+                document.Info.Description =
+                    "Collects operational events from backend applications, groups repeated failures into incidents, " +
+                    "and supports investigation and review. This document is the contract for the front-end (docs/hand-off.md).";
+                return Task.CompletedTask;
+            })
+            .AddDocumentTransformer(OpenApiSecurity.AddSchemesAsync)
+            .AddOperationTransformer(OpenApiSecurity.DescribeAccessAsync));
         return services;
     }
 

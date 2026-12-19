@@ -24,6 +24,7 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
         new("POST", "/api/v1/admin/sources/{id:guid}/revoke", SourcesManage, AllowedStatus: 404),
         new("POST", "/api/v1/admin/sources/{id:guid}/keys", SourcesManage, AllowedStatus: 404),
         new("POST", "/api/v1/admin/sources/{sourceId:guid}/keys/{id:guid}/revoke", SourcesManage, AllowedStatus: 404),
+        new("POST", "/api/v1/ingest/events", Permission: null, AllowedStatus: 400, JsonBody: "{}", ForSources: true),
     ];
 
     public static IReadOnlyList<MatrixCaller> Callers { get; } =
@@ -37,6 +38,7 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
         new("super administrator without MFA", TestPersonas.SuperAdministrator),
         new("super administrator with MFA", TestPersonas.SuperAdministrator, Mfa: true),
         new("disabled administrator with MFA", TestPersonas.DisabledAdministrator, Mfa: true, Disabled: true),
+        new("source with a valid API key", Persona: null, Source: true),
     ];
 
     public static TheoryData<string, string> Cases()
@@ -64,7 +66,7 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
             await TestUsers.DisableAsync(api, caller.Persona!);
         }
 
-        using var client = caller.Persona is null ? api.CreateClient() : api.CreateClientFor(caller.Persona, caller.Mfa);
+        using var client = await CreateClientAsync(caller);
         using var request = new HttpRequestMessage(new HttpMethod(endpoint.Method), endpoint.ConcretePath());
         if (endpoint.JsonBody is not null)
         {
@@ -92,11 +94,37 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
         Callers.ShouldContain(caller => caller.Disabled);
         Callers.Where(caller => caller.Persona?.Roles.Contains(Role.Administrator) == true).Select(caller => caller.Mfa)
             .Distinct().Count().ShouldBe(2);
+        Callers.ShouldContain(caller => caller.Source);
     }
 
+    private async Task<HttpClient> CreateClientAsync(MatrixCaller caller)
+    {
+        if (caller.Source)
+        {
+            var (_, key) = await api.CreateSourceWithKeyAsync();
+            return api.CreateClientWithApiKey(key.ApiKey);
+        }
+
+        return caller.Persona is null ? api.CreateClient() : api.CreateClientFor(caller.Persona, caller.Mfa);
+    }
+
+    /// <summary>
+    /// People and sources authenticate with different schemes that never stand in for each other (D-012): a source's
+    /// key means nothing to a people endpoint, and a person's token (even an administrator's) nothing to ingestion.
+    /// </summary>
     private static (int Status, string Code)? ExpectedRefusal(MatrixEndpoint endpoint, MatrixCaller caller)
     {
-        if (caller.Persona is null)
+        if (endpoint.ForSources != caller.Source)
+        {
+            return (401, "unauthorized");
+        }
+
+        if (caller.Source)
+        {
+            return null;
+        }
+
+        if (caller.Persona is not { } persona)
         {
             return (401, "unauthorized");
         }
@@ -111,7 +139,7 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
             return null;
         }
 
-        if (!PermissionCatalog.For(caller.Persona.Roles).Contains(endpoint.Permission))
+        if (!PermissionCatalog.For(persona.Roles).Contains(endpoint.Permission))
         {
             return (403, "forbidden");
         }
@@ -120,10 +148,16 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
     }
 }
 
-/// <summary>An endpoint, the permission it needs (none: any active signed-in person), and its status for an allowed caller.</summary>
-public sealed record MatrixEndpoint(string Method, string Route, string? Permission, int AllowedStatus, string? JsonBody = null)
+/// <summary>
+/// An endpoint, the permission it needs (none: any active signed-in person, or with <paramref name="ForSources"/> any
+/// source with a valid API key), and its status for an allowed caller.
+/// </summary>
+public sealed record MatrixEndpoint(
+    string Method, string Route, string? Permission, int AllowedStatus, string? JsonBody = null, bool ForSources = false)
 {
-    public string Policy => Permission is null ? PlatformPolicies.SignedIn : PlatformPolicies.ForPermission(Permission);
+    public string Policy => ForSources ? PlatformPolicies.SourceApiKey
+        : Permission is null ? PlatformPolicies.SignedIn
+        : PlatformPolicies.ForPermission(Permission);
 
     /// <summary>The route with fresh IDs: nothing exists under them, so allowed calls change nothing.</summary>
     public string ConcretePath() => Route
@@ -133,7 +167,7 @@ public sealed record MatrixEndpoint(string Method, string Route, string? Permiss
     public override string ToString() => $"{Method} {Route}";
 }
 
-public sealed record MatrixCaller(string Name, TestPersona? Persona, bool Mfa = false, bool Disabled = false)
+public sealed record MatrixCaller(string Name, TestPersona? Persona, bool Mfa = false, bool Disabled = false, bool Source = false)
 {
     public override string ToString() => Name;
 }

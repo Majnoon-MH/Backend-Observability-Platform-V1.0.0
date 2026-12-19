@@ -12,7 +12,7 @@ public sealed class AuditTests
     [Fact]
     public void Actions_AreUnique_AndEachHasACategory()
     {
-        AuditActions.All.Count.ShouldBe(16);
+        AuditActions.All.Count.ShouldBe(17);
         AuditActions.All.ShouldBeUnique();
         AuditActions.All.ShouldAllBe(action => AuditActions.IsKnown(action));
     }

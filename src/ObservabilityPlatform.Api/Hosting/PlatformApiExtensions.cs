@@ -3,6 +3,7 @@ using ObservabilityPlatform.Api.ErrorHandling;
 using ObservabilityPlatform.Api.Health;
 using ObservabilityPlatform.Api.Middleware;
 using ObservabilityPlatform.Api.OpenApi;
+using ObservabilityPlatform.Api.RateLimiting;
 using ObservabilityPlatform.Api.Security;
 using ObservabilityPlatform.Api.Telemetry;
 using ObservabilityPlatform.Infrastructure;
@@ -26,6 +27,8 @@ public static class PlatformApiExtensions
         builder.Services.AddPlatformInfrastructure(builder.Configuration);
         builder.Services.AddPlatformApplication(builder.Configuration);
         builder.Services.AddPlatformSecurity(builder.Configuration);
+        builder.Services.AddPlatformRequestLimits(builder.Configuration);
+        builder.Services.AddPlatformRateLimiting(builder.Configuration);
         return builder;
     }
 
@@ -39,7 +42,11 @@ public static class PlatformApiExtensions
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         app.UseCors();
+
+        // Oversized bodies are refused before authentication; rate limits apply to authenticated callers only.
+        app.UseMiddleware<RequestBodyLimitMiddleware>();
         app.UsePlatformSecurity();
+        app.UseRateLimiter();
 
         app.MapPlatformHealthChecks();
         app.MapPlatformOpenApi();

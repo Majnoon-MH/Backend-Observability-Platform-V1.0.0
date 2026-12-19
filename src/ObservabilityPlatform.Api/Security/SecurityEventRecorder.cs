@@ -13,6 +13,8 @@ namespace ObservabilityPlatform.Api.Security;
 /// </summary>
 public sealed class SecurityEventRecorder(SecurityEventAggregator aggregator, IRequestContext requestContext)
 {
+    public const string RateLimitedNote = "rate limit exceeded";
+
     public void TokenRejected(string reason) => Record(AuditActions.AuthenticationFailed, AuditActor.Anonymous, reason);
 
     public void ApiKeyRejected(SourceAuthenticationResult result)
@@ -37,6 +39,9 @@ public sealed class SecurityEventRecorder(SecurityEventAggregator aggregator, IR
 
     public void MfaRequired(AuditActor actor, string endpoint, string reason) =>
         Record(AuditActions.MfaRequired, actor, reason, endpoint);
+
+    public void RateLimited(AuditActor actor, string endpoint) =>
+        Record(AuditActions.RateLimited, actor, RateLimitedNote, endpoint);
 
     private void Record(string action, AuditActor actor, string note, string? endpoint = null) =>
         aggregator.Record(new SecurityEvent

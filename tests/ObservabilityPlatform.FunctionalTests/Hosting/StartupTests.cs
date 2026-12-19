@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using ObservabilityPlatform.Domain.Identity;
 using ObservabilityPlatform.FunctionalTests.Support;
 using ObservabilityPlatform.Testing.Database;
 
@@ -78,10 +79,50 @@ public sealed class StartupTests(PostgresServerFixture server)
         var openApi = await document.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         openApi.GetProperty("info").GetProperty("title").GetString().ShouldBe("Backend Observability & Operations Platform API");
         openApi.GetProperty("openapi").GetString().ShouldStartWith("3.");
+        DescribesAccess(openApi);
 
         reference.StatusCode.ShouldBe(HttpStatusCode.OK);
         reference.Headers.Contains("Content-Security-Policy").ShouldBeFalse();
 
         await wrongMethod.ShouldBeProblemAsync(405, "method-not-allowed");
     }
+
+    /// <summary>The two schemes, and on each operation the scheme, permission and MFA rule it has (D-047).</summary>
+    private static void DescribesAccess(JsonElement openApi)
+    {
+        var schemes = openApi.GetProperty("components").GetProperty("securitySchemes");
+        schemes.GetProperty("Bearer").GetProperty("type").GetString().ShouldBe("http");
+        schemes.GetProperty("Bearer").GetProperty("scheme").GetString().ShouldBe("bearer");
+        schemes.GetProperty("Bearer").GetProperty("bearerFormat").GetString().ShouldBe("JWT");
+        schemes.GetProperty("ApiKey").GetProperty("type").GetString().ShouldBe("apiKey");
+        schemes.GetProperty("ApiKey").GetProperty("in").GetString().ShouldBe("header");
+        schemes.GetProperty("ApiKey").GetProperty("name").GetString().ShouldBe("Authorization");
+
+        var ingest = Operation(openApi, "/api/v1/ingest/events", "post");
+        SchemesOf(ingest).ShouldBe(["ApiKey"]);
+        ingest.TryGetProperty("x-required-permission", out _).ShouldBeFalse();
+        ingest.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _).ShouldBeTrue();
+        ingest.GetProperty("responses").EnumerateObject().Select(response => response.Name)
+            .ShouldBe(["200", "400", "401", "413", "415", "429"], ignoreOrder: true);
+
+        var register = Operation(openApi, "/api/v1/admin/sources", "post");
+        SchemesOf(register).ShouldBe(["Bearer"]);
+        register.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.SourcesManage);
+        register.GetProperty("x-requires-mfa").GetBoolean().ShouldBeTrue();
+
+        var list = Operation(openApi, "/api/v1/admin/sources", "get");
+        list.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.SourcesRead);
+        list.GetProperty("x-requires-mfa").GetBoolean().ShouldBeFalse();
+
+        var me = Operation(openApi, "/api/v1/me", "get");
+        SchemesOf(me).ShouldBe(["Bearer"]);
+        me.TryGetProperty("x-required-permission", out _).ShouldBeFalse();
+    }
+
+    private static JsonElement Operation(JsonElement openApi, string path, string method) =>
+        openApi.GetProperty("paths").EnumerateObject()
+            .Single(candidate => candidate.Name.TrimEnd('/') == path).Value.GetProperty(method);
+
+    private static List<string> SchemesOf(JsonElement operation) =>
+        [.. operation.GetProperty("security").EnumerateArray().SelectMany(requirement => requirement.EnumerateObject().Select(scheme => scheme.Name))];
 }
