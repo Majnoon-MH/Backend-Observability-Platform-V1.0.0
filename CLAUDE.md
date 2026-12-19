@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The backend (C# / .NET 10) of a self-hosted **Backend Observability & Operations Platform**. Backend apps send events; the platform stores them safely, groups repeated exceptions into incidents with a review workflow, offers search and summary metrics, and enforces strict access control and audit. The product spec is `docs/Features.md`. The web front-end is built by a **separate agent** from `docs/hand-off.md`.
 
-**Current state:** check `docs/ROADMAP.md` → "▶ Current position". As of Step 0 there is no code yet, only docs and the repo skeleton.
+**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since Step 1 the solution builds and every test tier runs; business features start in Step 2.
 
 ## Start of every session (work may continue on another PC)
 
@@ -29,18 +29,22 @@ The repository is the only memory. Nothing important lives only in a local Claud
 
 ## Commands
 
-> Code and scripts arrive in Step 1. These are the **planned** commands (from `docs/TESTING.md`); they become valid at CP-01. Update this section then.
-
 ```powershell
+powershell -File properties/scripts/setup-dev.ps1           # once per clone: hooks, tools, properties/docker/.env, user-secrets
 dotnet build ObservabilityPlatform.slnx                     # must be 0 warnings (warnings are errors)
-dotnet test tests/ObservabilityPlatform.UnitTests           # fast, no Docker
-dotnet test tests/ObservabilityPlatform.UnitTests --filter "FullyQualifiedName~IncidentStatus"   # single test or class
+dotnet test --project tests/ObservabilityPlatform.UnitTests # fast, no Docker
+dotnet test --project tests/ObservabilityPlatform.UnitTests --filter "FullyQualifiedName~CorsSettings"   # one class or test
 powershell -File properties/scripts/test.ps1 -Tier unit|integration|functional|e2e|smoke|all
-powershell -File properties/scripts/coverage.ps1            # merged coverage + gate (fails below thresholds)
-docker compose -f properties/docker/compose.yaml up -d      # API + PostgreSQL 18 + Keycloak
+powershell -File properties/scripts/coverage.ps1            # unit+integration+functional, merged coverage + gates (fails below thresholds)
+docker compose -f properties/docker/compose.yaml up -d --build --wait   # API :8080 + PostgreSQL 18 :5432 + Keycloak :8081
+powershell -File properties/scripts/smoke.ps1 -Up           # Compose up, wait for /health/ready, run smoke tests
+dotnet run --project src/ObservabilityPlatform.Api          # API on the host at http://localhost:5080 (needs the Compose database)
 ```
 
-Integration, functional and E2E tests need **Docker running** (Testcontainers). Only Windows PowerShell 5.1 is guaranteed on the main dev PC, so scripts must stay 5.1-compatible.
+- `dotnet test` runs in **Microsoft.Testing.Platform mode** (`global.json`, D-029): always pass `--project`; a bare path doesn't work. Coverage uses `coverlet.MTP` options that only `coverage.ps1` passes.
+- Integration, functional and E2E tests need **Docker running** (Testcontainers). Only Windows PowerShell 5.1 is guaranteed on the main dev PC, so scripts must stay 5.1-compatible (they also run under pwsh in CI). Pass any secret argument through `Invoke-Native -Secrets`, so it is masked in the echoed command line (IS-008).
+- `properties/docker/.env` is per PC (git-ignored): Compose passwords and host ports. Windows can reserve host ports (IS-007); the scripts detect this. On the main dev PC, `POSTGRES_PORT=15432`.
+- Shared test helpers live in `tests/ObservabilityPlatform.Testing` (template-database fixtures, `PlatformApiFactory`). Every test project gets xUnit v3, Shouldly and coverlet from `properties/build/Tests.props` (any project whose name ends with `Tests`).
 
 ## Architecture (big picture; details in docs/ARCHITECTURE.md)
 

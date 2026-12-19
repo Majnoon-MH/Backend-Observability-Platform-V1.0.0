@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 1, Solution scaffold and engineering baseline (🟨 in progress) |
-| **Branch** | `step/01-scaffold` |
-| **Last checkpoint** | CP-00 (2026-12-19, tag `cp-00`, local only) |
-| **Next action** | Work through the Step 1 task list from the top. Docker must be running for the integration, functional and E2E tiers. |
-| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. |
+| **Step** | 2, Domain model and persistence (⬜ next) |
+| **Branch** | `step/02-domain-persistence` (create it from `main`) |
+| **Last checkpoint** | CP-01 (2026-12-19, tag `cp-01`, local only) |
+| **Next action** | Start Step 2 from the top of its task list: value objects first, then aggregates, the permission catalog and the first migration. Docker must be running for the integration, functional and E2E tiers. |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432 (see the issue for the permanent fix). |
 
 ---
 
@@ -25,7 +25,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | Step | Name | Spec coverage | Size | Status | Checkpoint |
 |---|---|---|---|---|---|
 | 0 | Foundations: decisions, docs, project memory | All (planning) | S | ✅ | CP-00 |
-| 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | 🟨 | CP-01 |
+| 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ✅ | CP-01 |
 | 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ⬜ | CP-02 |
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ⬜ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
@@ -86,27 +86,28 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/01-scaffold` · **Goal:** a building, testable, runnable skeleton with every test tier and the coverage gate wired up, so that from here on every feature arrives with its tests.
 
 **Tasks**
-- [ ] `global.json` (minimum SDK 10.0.100, `rollForward: latestFeature`; D-005 amendment), `.editorconfig`, root `Directory.Build.props` → `properties/build/*.props` (nullable, warnings as errors, analyzers at `latest-recommended`, deterministic build, NuGet audit as error), central package management, `.config/dotnet-tools.json`, `.dockerignore`
-- [ ] `ObservabilityPlatform.slnx` with `src/` projects Domain, Application, Infrastructure, Contracts, Api and `tests/` projects Testing, UnitTests, IntegrationTests, FunctionalTests, E2ETests, SmokeTests
-- [ ] API host baseline: Minimal APIs, ProblemDetails (`type` URN + `code`) + global exception handler, OpenAPI document + Scalar (configurable, on in Development), `/health/live` and `/health/ready`, JSON conventions, JSON console logging, OpenTelemetry (optional OTLP), correlation-ID middleware, security headers, CORS allowlist (`Cors:AllowedOrigins`), options validated on start, `TimeProvider`
-- [ ] Infrastructure baseline: EF Core + Npgsql registration, empty `PlatformDbContext`, design-time factory, migrate-on-startup option, readiness check against the database
-- [ ] Dockerfile (multi-stage, non-root, chiseled) and `properties/docker/compose.yaml` (PostgreSQL 18, Keycloak, API), with `.env.example` and user-secrets for running the API on the host
-- [ ] Keycloak realm `observability`, dev-only import JSON: API audience mapper, public front-end client (Auth Code + PKCE S256), E2E client with direct grants, test users for each role, short token lifetime, brute-force protection, events enabled. *(OTP for admins and MFA tests are in Step 3.)*
-- [ ] Test kit: shared PostgreSQL container with a migrated template database cloned per test class, `WebApplicationFactory` base. *(The test JWT issuer comes in Step 3 with authentication.)*
-- [ ] **One green test in every tier** (unit, integration, functional, E2E, smoke) to prove the wiring
-- [ ] Architecture tests (dependency rule)
-- [ ] Coverage pipeline: coverlet → ReportGenerator merge → `properties/scripts/coverage.ps1` with `properties/testing/coverage-thresholds.json`
-- [ ] Scripts in `properties/scripts/`: `setup-dev.ps1` (hooks path, tool restore, `.env`, user-secrets), `build.ps1`, `test.ps1 -Tier …`, `coverage.ps1`, `smoke.ps1`
-- [ ] GitHub Actions CI (D-028): build, unit/integration/functional with coverage gate, E2E. *(Written now; the first run is verified when the GitHub remote exists, tracked in IS-002.)*
-- [ ] Update `CLAUDE.md` with the real commands
+- [x] `global.json` (minimum SDK 10.0.100, `rollForward: latestFeature`; D-005 amendment), `.editorconfig`, root `Directory.Build.props` → `properties/build/*.props` (nullable, warnings as errors, analyzers at `latest-recommended`, deterministic build, NuGet audit as error), central package management, `.config/dotnet-tools.json`, `.dockerignore`
+- [x] `ObservabilityPlatform.slnx` with `src/` projects Domain, Application, Infrastructure, Contracts, Api and `tests/` projects Testing, UnitTests, IntegrationTests, FunctionalTests, E2ETests, SmokeTests
+- [x] API host baseline: Minimal APIs, ProblemDetails (`type` URN + `code`) + global exception handler, OpenAPI document + Scalar (configurable, on in Development), `/health/live` and `/health/ready`, JSON conventions, JSON console logging, OpenTelemetry (optional OTLP), correlation-ID middleware, security headers, CORS allowlist (`Cors:AllowedOrigins`), options validated on start, `TimeProvider`
+- [x] Infrastructure baseline: EF Core + Npgsql registration, empty `PlatformDbContext`, design-time factory, migrate-on-startup option, readiness check against the database
+- [x] Dockerfile (multi-stage, non-root, chiseled) and `properties/docker/compose.yaml` (PostgreSQL 18, Keycloak, API), with `.env.example` and user-secrets for running the API on the host
+- [x] Keycloak realm `observability`, dev-only import JSON: API audience mapper, public front-end client (Auth Code + PKCE S256), E2E client with direct grants, test users for each role, short token lifetime, brute-force protection, events enabled. *(OTP for admins and MFA tests are in Step 3.)*
+- [x] Test kit: shared PostgreSQL container with a migrated template database cloned per test class, `WebApplicationFactory` base. *(The test JWT issuer comes in Step 3 with authentication.)*
+- [x] **One green test in every tier** (unit, integration, functional, E2E, smoke) to prove the wiring
+- [x] Architecture tests (dependency rule)
+- [x] Coverage pipeline: coverlet → ReportGenerator merge → `properties/scripts/coverage.ps1` with `properties/testing/coverage-thresholds.json`
+- [x] Scripts in `properties/scripts/`: `setup-dev.ps1` (hooks path, tool restore, `.env`, user-secrets), `build.ps1`, `test.ps1 -Tier …`, `coverage.ps1`, `smoke.ps1`
+- [x] GitHub Actions CI (D-028): build, unit/integration/functional with coverage gate, E2E. *(Written now; the first run is verified when the GitHub remote exists, tracked in IS-002. Its steps call the same scripts that passed locally at CP-01 in Debug; locally, the Release configuration was only built.)*
+- [x] Update `CLAUDE.md` with the real commands
 
 **Exit criteria:** clean build; each tier has at least one green test; the coverage report is generated and the gate script fails and passes correctly; `docker compose up` gives `/health/ready = 200` and a working Keycloak sign-in.
 
-**Checkpoint CP-01**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: build — · unit — · integration — · functional — · e2e — · smoke —
-- Coverage: overall line —/branch — · critical line —/branch —
-- Notes: —
+**Checkpoint CP-01**: ✅ reached
+- Date: 2026-12-19 · Tag: `cp-01` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 187/187 (including the architecture tests) · integration 5/5 · functional 23/23 · e2e 10/10 (image built from the Dockerfile, PostgreSQL 18, Keycloak 26.8) · smoke 2/2 against the Compose stack (`smoke.ps1 -Up`); `test.ps1 -Tier all` green.
+- Coverage: overall line 100.00% / branch 100.00% (gates 85/80) · critical modules n/a (no code yet; gates 95/90 apply from Step 2). The gate also fails as designed: exit 1 with a 100% thresholds file while branch coverage was below it.
+- Exit criteria checked on the running Compose stack: `/health/ready` 200; OpenAPI document and Scalar UI served in Development; CORS preflight from `:5173` allowed; Keycloak sign-in as `e2e-operator` with `iss = http://localhost:8081/realms/observability`, `aud = observability-api`, 300 s lifetime. `dotnet run` on the host reaches the Compose database through user-secrets.
+- Notes: Tests run on Microsoft.Testing.Platform (D-029, IS-005). Issues found and handled: IS-006 (E2E test expected the wrong status, fixed), IS-007 (Windows reserved host port 5432 on MEH-D; this PC uses `POSTGRES_PORT=15432`; the permanent fix is the user's call), IS-008 (setup script echoed a dev password, fixed). The EF warning "no `IEntityTypeConfiguration` found" is expected until the first mapping in Step 2.
 
 ---
 
@@ -121,6 +122,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [ ] EF Core mappings, initial migration, indexes (§6), UUIDv7 keys, enum storage, `jsonb` attributes
 - [ ] Append-only `audit_log` enforced in the database (triggers + grants); separate application and migration database roles
 - [ ] Migration strategy: apply on startup in Development and Compose; idempotent SQL script or bundle for production
+- [ ] Readiness (`/health/ready`) also fails while a migration is pending (test: an empty database → `503`); Step 1 checks connectivity only
 
 **Tests:** unit (status transitions tested exhaustively, fingerprint and endpoint normalization including property-based tests, time-range rules, permission catalog) · integration (migrations on an empty database, mapping round-trips, unique constraints, audit `UPDATE`/`DELETE`/`TRUNCATE` rejected).
 **Exit criteria:** protocol met. `Domain` coverage at least 95% line and 90% branch.

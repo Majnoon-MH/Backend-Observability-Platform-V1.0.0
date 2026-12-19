@@ -29,7 +29,7 @@ Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.m
 ## New PC setup
 
 1. Install the prerequisites:
-   - .NET SDK **10.0.4xx** (see `global.json`; any 10.0 feature band at or above it works).
+   - .NET SDK **10.0** (any 10.0.1xx or later feature band; `global.json` requires at least 10.0.100).
    - Git.
    - **Docker Desktop, running** (needed for integration, functional and E2E tests and Compose).
    - PowerShell: Windows PowerShell 5.1 works, PowerShell 7+ is recommended.
@@ -41,6 +41,14 @@ Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.m
    git config core.hooksPath properties/git-hooks
    ```
 
-3. From CP-01 on: `powershell -File properties/scripts/setup-dev.ps1`, then `dotnet build ObservabilityPlatform.slnx` and `dotnet test`.
-4. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
-5. Continue with "Resume in 5 steps" above.
+3. Run the one-time setup, then build and test:
+
+   ```powershell
+   powershell -File properties/scripts/setup-dev.ps1      # hooks, local tools, properties/docker/.env, user-secrets
+   dotnet build ObservabilityPlatform.slnx                # must report 0 warnings
+   powershell -File properties/scripts/test.ps1 -Tier all # integration/functional/E2E need Docker running
+   powershell -File properties/scripts/smoke.ps1 -Up      # local stack (API :8080, Keycloak :8081) + smoke tests
+   ```
+4. `properties/docker/.env` is per PC and never committed. If setup warns that Windows has reserved a host port (IS-007), set a free port there (for example `POSTGRES_PORT=15432`) and re-run `setup-dev.ps1` so the user-secret follows.
+5. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
+6. Continue with "Resume in 5 steps" above.

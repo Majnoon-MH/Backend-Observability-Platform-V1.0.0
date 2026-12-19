@@ -44,6 +44,7 @@ Every technical and product decision for this project is recorded here, so that 
 | D-026 | Naming | Root namespace `ObservabilityPlatform`, `.slnx` solution | Cleanest · Fastest | Claude | Accepted |
 | D-027 | Docs-sync enforcement | Versioned git `pre-push` hook + written protocol | Recommended | Claude | Accepted |
 | D-028 | Remote hosting and CI | Local-only for now; GitHub later; CI on GitHub Actions (resolves P-004) | Recommended · Fastest | User (GitHub, later) + Claude (Actions) | Accepted |
+| D-029 | Test runner and coverage collector | Microsoft.Testing.Platform mode of `dotnet test` + coverlet.MTP (replaces VSTest + coverlet.collector, IS-005) | Recommended · Cleanest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -214,3 +215,10 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-027: Docs-sync enforcement
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended
 - **Decision:** A versioned `pre-push` hook in `properties/git-hooks/` (enabled with `git config core.hooksPath properties/git-hooks`) refuses a push whose commits change `src/`, `tests/` or `properties/` without also changing `docs/`. Agents never bypass it (`--no-verify`) unless the user explicitly asks.
+
+### D-029: Test runner and coverage collector
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 1) · **Labels:** Recommended · Cleanest
+- **Context:** xUnit v3 4.x builds test projects as Microsoft.Testing.Platform (MTP v2) applications, and MTP v2 refuses the legacy VSTest integration of `dotnet test` on the .NET 10 SDK (IS-005).
+- **Decision:** `global.json` switches `dotnet test` to MTP mode (`"test": { "runner": "Microsoft.Testing.Platform" }`). Test projects reference `xunit.v3`, `Shouldly` and `coverlet.MTP` (all in `properties/build/Tests.props`), with no `Microsoft.NET.Test.Sdk`, VSTest adapter or `coverlet.collector`. `properties/scripts/coverage.ps1` passes the coverlet options (included assemblies, EF migrations excluded) on the command line, then ReportGenerator merges the Cobertura files and the script enforces the D-021 gates.
+- **Commands:** `dotnet test --project tests/<Project>`; one test or class with `--filter "FullyQualifiedName~Name"`.
+- **Rejected:** Forcing VSTest back on (`IsTestingPlatformApplication=false`). It would be Fastest today, but it works against the defaults of both xUnit v3 and the .NET 10 SDK and would likely break on later updates.

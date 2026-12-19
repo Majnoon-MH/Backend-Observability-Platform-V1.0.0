@@ -40,7 +40,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 
 | Checkpoint | What you can integrate | Notes |
 |---|---|---|
-| **CP-01** | Local stack (`docker compose`), health endpoints, OpenAPI document, Keycloak realm with test users | No business endpoints yet |
+| **CP-01** ✅ | Local stack (`docker compose`), health endpoints, OpenAPI document, Keycloak realm with test users | **Reached 2026-12-19.** No business endpoints yet |
 | **CP-03** | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | Start real auth integration here |
 | **CP-04** | Event ingestion (only for generating test data; the UI doesn't call it) | Use it to seed realistic data |
 | **CP-05** | **Events** list, filters and details | |
@@ -67,7 +67,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 
 ## 5. Authentication
 
-- **Provider:** Keycloak, realm **`observability`**. Locally, the issuer is `http://localhost:8081/realms/observability` (planned for CP-01) and discovery is at `{issuer}/.well-known/openid-configuration`.
+- **Provider:** Keycloak, realm **`observability`**. Locally, the issuer is `http://localhost:8081/realms/observability` (verified at CP-01) and discovery is at `{issuer}/.well-known/openid-configuration`.
 - **Client for the UI:** `observability-web`, a **public** client using **Authorization Code + PKCE (S256)**. Allowed local redirect and web origins are `http://localhost:5173` and `http://localhost:3000`. Tell the backend agent if you need another origin (§14).
 - **Audience:** access tokens include `aud = observability-api`. The API rejects tokens without it.
 - **Calling the API:** `Authorization: Bearer <access token>`. Tokens are short-lived (about 5 minutes), so refresh them silently.
@@ -81,7 +81,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 
 | Topic | Convention |
 |---|---|
-| Base URL | `http://localhost:8080/api/v1` locally (planned for CP-01) |
+| Base URL | `http://localhost:8080/api/v1` locally (the server has answered on `:8080` since CP-01; the first `/api/v1` endpoints arrive at CP-03) |
 | JSON | camelCase properties; `null` fields may be omitted |
 | Enums | PascalCase strings (`"Critical"`, `"Reviewed"`); query values are case-insensitive |
 | Time | ISO-8601 UTC (`2026-12-19T10:15:30.123Z`). **Show local time with the time zone visible.** Periods are half-open `[from, to)` |
@@ -105,6 +105,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | `mfa-required` | 403 | Step-up sign-in (§5) |
 | `account-disabled` | 403 | Access-disabled page, then sign out |
 | `not-found` | 404 | "Not found or you don't have access" |
+| `conflict` | 409 | The request clashes with existing data (for example, a source name already in use): show `detail` |
 | `concurrency-conflict` | 409 | Reload the record and show what changed |
 | `invalid-status-transition` | 409 | Reload; only offer allowed transitions (§9) |
 | `payload-too-large`, `unsupported-media-type`, `method-not-allowed` | 413/415/405 | Treat as a front-end bug: log it with the `traceId` |
@@ -234,11 +235,12 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - `AuditCategory`: `Incident`, `Administration`, `Security`
 - `ActorType`: `User`, `Source`, `System`, `Anonymous`
 
-## 11. Local development environment (planned for CP-01)
+## 11. Local development environment (available since CP-01)
 
 ```powershell
-powershell -File properties/scripts/setup-dev.ps1               # once: hooks, tools, .env with random dev passwords
-docker compose -f properties/docker/compose.yaml up -d --build  # API + PostgreSQL + Keycloak
+powershell -File properties/scripts/setup-dev.ps1                      # once: hooks, tools, .env with random dev passwords
+docker compose -f properties/docker/compose.yaml up -d --build --wait  # API + PostgreSQL + Keycloak, returns when healthy
+docker compose -f properties/docker/compose.yaml down                  # stop (data is kept in a volume)
 ```
 
 | Service | URL |
@@ -249,6 +251,7 @@ docker compose -f properties/docker/compose.yaml up -d --build  # API + PostgreS
 
 - **Dev test users** (dev realm only, never valid anywhere else): `e2e-operator`, `e2e-auditor`, `e2e-admin`, `e2e-superadmin`. Their passwords are in `properties/docker/keycloak/realm-observability.dev.json`. Platform roles for them are seeded by the backend's development seeding (CP-03); roles live in the platform, not in Keycloak.
 - **CORS:** the API allows `http://localhost:5173` and `http://localhost:3000` in development (config `Cors:AllowedOrigins`).
+- **Ports:** host ports are set in `properties/docker/.env` (`API_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`). On some Windows PCs the OS reserves port ranges, so binding fails with "forbidden by its access permissions" (backend issue IS-007). On the main dev PC, **5173 is currently reserved**, so run the dev server on **3000**, which is also registered in Keycloak and CORS. If you need another origin, ask in §14.
 - **Test data:** from CP-04 on, create a source and key through the admin API and post events to `/api/v1/ingest/events`, or use the backend's seed script (Step 5).
 
 ## 12. Working agreement between the agents
@@ -264,6 +267,8 @@ docker compose -f properties/docker/compose.yaml up -d --build  # API + PostgreS
 | Date | Checkpoint | Change |
 |---|---|---|
 | 2026-12-19 | CP-00 | Initial planned contract (this document) |
+| 2026-12-19 | CP-01 | Error table: added the generic `conflict` code (409), which was defined but missing from the table. A unit test now keeps this table in sync with the API's error codes. |
+| 2026-12-19 | CP-01 | CP-01 reached: the local stack (§11), health endpoints, the OpenAPI document (Development) and the Keycloak realm are real and tested; the issuer is verified as `http://localhost:8081/realms/observability`. Note on reserved ports added to §11. No endpoint contract changed. |
 
 ## 14. Open requests (front-end → backend)
 
