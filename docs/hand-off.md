@@ -142,6 +142,9 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - Filters: period, severity (multi), endpoint, error category (multi), source (multi), correlation ID. Sort: `newest` or `longest` (slowest requests first).
 - Clicking a correlation ID should filter to that correlation ID ("related activity").
 - Values may contain **`[REDACTED]`**, and `redactionCount > 0` means secrets were removed. Show the values as they are, with a short explanation. There is no "unmask".
+- Text may contain **`�`** (U+FFFD) where a source sent a character that can't be stored, such as U+0000 (backend D-033). Show it as is.
+- **Endpoints are normalized templates**, never raw URLs: `POST /api/orders/{id}` (method uppercased, path segments lowercased except existing `{placeholders}`, IDs and tokens replaced by `{id}`, query string and host removed), or an operation name such as `job:send-invoices`, kept as sent except that runs of whitespace are collapsed and a query string is removed. Filter and group by the exact stored value.
+- **Attribute values are always strings** (backend D-032), even when a source sent a number or a boolean (`"42"`, `"true"`). At most 32 per event.
 
 **Incidents (F4, F5, D-002)**
 - Show title, exception type, endpoint, source, severity (the **highest ever seen**), first seen, last seen, occurrence count, status, and for reviewed incidents **"N occurrences since review"** (`occurrencesSinceReview`, `lastReviewedAt`).
@@ -167,6 +170,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - A new API key is shown **once** in the response to `POST …/keys`. Display it with a copy button and a clear "you won't see it again" warning, and never store it.
 - Disabling, revoking and role changes are sensitive. Use confirmation dialogs; the backend audits them.
 - Only a SuperAdministrator may grant or remove Administrator or SuperAdministrator. Nobody can change their own roles. The last SuperAdministrator can't be removed (the API returns `409`).
+- **Source names** are 1 to 100 characters: ASCII letters and digits, space, `.`, `_` and `-`, starting with a letter or digit (surrounding spaces are trimmed and inner runs of spaces collapsed). They are **unique ignoring case**: `Orders API` and `orders api` can't both exist (a duplicate returns `409`). Descriptions are up to 500 characters, key labels up to 100. A source has at most 10 usable keys at a time.
 
 ## 10. Payload sketches (planned, used for mocks)
 
@@ -243,6 +247,8 @@ docker compose -f properties/docker/compose.yaml up -d --build --wait  # API + P
 docker compose -f properties/docker/compose.yaml down                  # stop (data is kept in a volume)
 ```
 
+- **Since CP-02 the database setup changed** (the API now connects with a least-privilege role). If your stack was created before CP-02, run `setup-dev.ps1` again (it adds the new password to `.env`), then recreate the volume once: `docker compose -f properties/docker/compose.yaml down -v`, then `up -d --build --wait`. This deletes local dev data, which is only test data. Symptom of an old volume: the `api` container never becomes healthy.
+
 | Service | URL |
 |---|---|
 | API | `http://localhost:8080` (health at `/health/ready`) |
@@ -269,6 +275,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-00 | Initial planned contract (this document) |
 | 2026-12-19 | CP-01 | Error table: added the generic `conflict` code (409), which was defined but missing from the table. A unit test now keeps this table in sync with the API's error codes. |
 | 2026-12-19 | CP-01 | CP-01 reached: the local stack (§11), health endpoints, the OpenAPI document (Development) and the Keycloak realm are real and tested; the issuer is verified as `http://localhost:8081/realms/observability`. Note on reserved ports added to §11. No endpoint contract changed. |
+| 2026-12-19 | CP-02 | Domain model and database exist; still no business endpoint. Data rules now fixed and tested, added to §9: endpoints are normalized templates, attribute values are always strings, `�` may replace characters that can't be stored, source-name rules (unique ignoring case). §11: the local database must be recreated once (`down -v`) after updating to CP-02. `/health/ready` now also returns `503` while the database schema isn't up to date. |
 
 ## 14. Open requests (front-end → backend)
 

@@ -27,15 +27,25 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 
 **Unit**
 - Covers pure code only. Ports are replaced with small hand-written fakes; NSubstitute is used only when a fake would be heavier than the test.
-- **Property-based tests** (fixed seeds) for the sanitizer ("output never contains any canary secret"), endpoint normalization (idempotent: `normalize(normalize(x)) == normalize(x)`) and fingerprinting (stable across line-number changes).
+- **Property-based tests** (D-031): `PropertyCheck.ForAll(seed, generate, property)` checks a property against 1,000 inputs from a `System.Random` with a fixed seed, and a failure names the seed, run and input. Each test has its own seed (search the code for `seed:` before picking one). In place since Step 2: endpoint normalization (idempotent, IDs never survive), stack-frame normalization (idempotent, line numbers and paths never change the fingerprint), storable text (never NUL or a lone surrogate, length kept) and surrogate-safe cuts. Planned: the sanitizer ("output never contains any canary secret", Step 4).
+- **Model checks without a database:** the EF model has no change missing from the migrations (`HasPendingModelChanges`), and every table, column, key, index and check constraint follows the naming convention (ARCHITECTURE §6.2).
 - **Architecture tests** enforce the dependency rule (ARCHITECTURE §4) at three levels: project files (a forbidden `ProjectReference` fails before any code uses it), compiled assembly references, and type-level dependencies (ArchUnitNET). They also check that Domain and Contracts reference no packages, that concrete classes are sealed, and that no banned package (D-020) is referenced directly or transitively.
 
 **Integration**
-- One PostgreSQL container per test assembly. Migrations are applied **once** to a template database, and each test class gets a fresh database cloned from it (`CREATE DATABASE … TEMPLATE …`). This is fast and lets test classes run in parallel.
-- Must include: migrations apply to an empty database; the unique constraints behind idempotency and incident keys; `ON CONFLICT` paths; **concurrent ingestion of the same fingerprint producing exact counts without deadlocks**; percentile and top-N correctness on known datasets (empty, one sample, ties); `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` rejected.
+- One PostgreSQL container per test assembly. The fixture creates the login role `observability_app` (D-030), applies migrations **once** to a template database as the superuser (the schema owner in tests), and each test class gets a fresh database cloned from it (`CREATE DATABASE … TEMPLATE …`). This is fast and lets test classes run in parallel.
+- Every `TestDatabase` offers two connections: `OwnerConnectionString` (DDL, raw SQL that bypasses the domain) and `ApplicationConnectionString` (least privilege, like the API). **Tests read and write through the application role by default**, so a missing grant fails a test; the owner is for setup that the application may not do.
+- In place since Step 2 (`IntegrationTests/Persistence`):
+  - *Schema:* exactly the model's tables; the idempotent script, run twice on an empty database, builds the same schema as the migrations (columns, constraints, indexes, triggers, functions, grants); migrations roll back to empty and apply again.
+  - *Round trips* of every aggregate through EF Core as the application role, comparing every public property (`StateComparison`): value objects, the optional exception part, `jsonb` attributes, `inet`, owned role and scope rows, the private secret hash, later updates and owned-row deletes. `jsonb` text is compared by meaning.
+  - *Constraints:* one violating row per check constraint (and a test that fails when a constraint has no case), the unique keys (source names ignoring case, key IDs, `(source, eventId)`, incident key, `(issuer, subject)`), foreign keys (`23503`) and `RESTRICT` (`23001`).
+  - *Least privilege:* the grants on every table equal the matrix in ARCHITECTURE §6.3; column grants only allow linking an event to its incident; the application role can't create, alter or drop anything.
+  - *Append-only:* `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` and `incident_status_changes` are refused for the application role (`42501`) and stopped by the trigger for the owner.
+  - *Concurrency:* a status change on a stale copy fails with `DbUpdateConcurrencyException` and stores no history row.
+  - *Startup:* migrate-on-startup as the owner (and no owner session stays open), failure with only the application role, readiness healthy as the application role, unhealthy with a pending migration or a missing database.
+- Still to come: `ON CONFLICT` paths; **concurrent ingestion of the same fingerprint producing exact counts without deadlocks** (Step 4); percentile and top-N correctness on known datasets (empty, one sample, ties; Step 7).
 
 **Functional**
-- `WebApplicationFactory<Program>` with the real middleware pipeline, real authentication handlers and a real database. Only the token issuer is swapped for a local test issuer (RSA key) that can mint tokens with any `sub`, `acr` or `amr`, or an expired lifetime.
+- `WebApplicationFactory<Program>` with the real middleware pipeline, real authentication handlers and a real database, connected as the application role (`ConnectionStrings:Platform`), like production. Only the token issuer is swapped for a local test issuer (RSA key) that can mint tokens with any `sub`, `acr` or `amr`, or an expired lifetime.
 - **Authorization matrix:** every endpoint × {anonymous, source key, Operator, Auditor, Administrator, SuperAdministrator, disabled user, MFA-less admin} has an expected outcome, checked in data-driven tests.
 - **No unprotected endpoint:** a test enumerates every mapped endpoint and fails if one has no permission policy and isn't on the explicit anonymous allowlist (`/health/*`, `/openapi/*` in Development).
 - **IDOR:** reading or changing records of another source scope returns `404` and never leaks data.
@@ -43,7 +53,7 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 - **Secret-leak canaries:** events carrying known fake secrets are ingested; then API responses, database rows, audit rows and captured logs are asserted to contain none of them.
 
 **E2E**
-- A Testcontainers network runs PostgreSQL, Keycloak (realm imported from `properties/docker/keycloak/`) and the API image **built from the real Dockerfile**.
+- A Testcontainers network runs PostgreSQL (set up by the same init script as Docker Compose, so its roles and grants are tested too), Keycloak (realm imported from `properties/docker/keycloak/`) and the API image **built from the real Dockerfile**, which migrates as the owner and serves as the application role.
 - Real OIDC sign-ins for test users of each role. Admins sign in with a TOTP code generated from the test realm's known OTP secret (Otp.NET).
 - Scenarios are spec workflows: **A** (report events), **B** (investigate), **C** (review incident), **D** (manage access, including revocation taking effect), **E** (trends to drill-down).
 - Can target an external stack with `E2E_BASE_URL` (plus credential variables) instead of starting containers.

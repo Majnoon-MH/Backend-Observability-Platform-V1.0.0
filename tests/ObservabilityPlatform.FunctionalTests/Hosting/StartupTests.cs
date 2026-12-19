@@ -23,19 +23,23 @@ public sealed class StartupTests(PostgresServerFixture server)
     }
 
     [Fact]
-    public async Task ApplyMigrationsOnStartup_MigratesAnEmptyDatabaseBeforeServing()
+    public async Task ApplyMigrationsOnStartup_MigratesAnEmptyDatabaseAsTheOwnerBeforeServing()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await server.CreateEmptyDatabaseAsync(cancellationToken);
         await using var factory = new FunctionalApiFactory(
-            database.ConnectionString,
-            new Dictionary<string, string?> { ["Database:ApplyMigrationsOnStartup"] = "true" });
+            database.ApplicationConnectionString,
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:PlatformMigrations"] = database.OwnerConnectionString,
+                ["Database:ApplyMigrationsOnStartup"] = "true",
+            });
 
         using var client = factory.CreateClient();
         using var ready = await client.GetAsync("/health/ready", cancellationToken);
 
         ready.StatusCode.ShouldBe(HttpStatusCode.OK);
-        await using var context = database.CreateDbContext();
+        await using var context = database.CreateOwnerDbContext();
         (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ShouldBeEmpty();
         (await context.Database.SqlQuery<bool>($"SELECT to_regclass('\"__EFMigrationsHistory\"') IS NOT NULL AS \"Value\"")
             .SingleAsync(cancellationToken)).ShouldBeTrue();
@@ -46,7 +50,7 @@ public sealed class StartupTests(PostgresServerFixture server)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await server.CreateDatabaseAsync(cancellationToken);
-        await using var factory = new FunctionalApiFactory(database.ConnectionString);
+        await using var factory = new FunctionalApiFactory(database.ApplicationConnectionString);
         using var client = factory.CreateClient();
 
         using var document = await client.GetAsync("/openapi/v1.json", cancellationToken);
@@ -62,7 +66,7 @@ public sealed class StartupTests(PostgresServerFixture server)
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await server.CreateDatabaseAsync(cancellationToken);
         await using var factory = new FunctionalApiFactory(
-            database.ConnectionString,
+            database.ApplicationConnectionString,
             new Dictionary<string, string?> { ["OpenApi:Enabled"] = "true" });
         using var client = factory.CreateClient();
 

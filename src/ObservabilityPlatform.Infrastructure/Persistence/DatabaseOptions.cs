@@ -1,17 +1,31 @@
 namespace ObservabilityPlatform.Infrastructure.Persistence;
 
-/// <summary>Database settings. The connection string is bound from <c>ConnectionStrings:Platform</c>.</summary>
+/// <summary>
+/// Database settings. Connection strings are bound from <c>ConnectionStrings:Platform</c> (the application role) and
+/// <c>ConnectionStrings:PlatformMigrations</c> (the schema owner, used only to apply migrations; D-030).
+/// </summary>
 public sealed class DatabaseOptions
 {
     public const string SectionName = "Database";
     public const string ConnectionStringName = "Platform";
+    public const string MigrationsConnectionStringName = "PlatformMigrations";
 
-    /// <summary>Npgsql connection string. Required; validated when the host starts.</summary>
+    /// <summary>Npgsql connection string of the application role. Required; validated when the host starts.</summary>
     public string ConnectionString { get; set; } = string.Empty;
 
     /// <summary>
+    /// Npgsql connection string of the schema owner, for applying migrations on startup. Optional: without it,
+    /// migrations use <see cref="ConnectionString"/>, which works only when that role owns the schema.
+    /// </summary>
+    public string? MigrationsConnectionString { get; set; }
+
+    /// <summary>
     /// Applies EF Core migrations when the API starts. Intended for Development and Docker Compose only;
-    /// production applies an idempotent script or migration bundle instead (D-023).
+    /// production applies the idempotent script instead (D-023, <c>properties/scripts/migrations-script.ps1</c>).
     /// </summary>
     public bool ApplyMigrationsOnStartup { get; set; }
+
+    /// <summary>The connection string that migrations run with.</summary>
+    public string EffectiveMigrationsConnectionString =>
+        string.IsNullOrWhiteSpace(MigrationsConnectionString) ? ConnectionString : MigrationsConnectionString;
 }

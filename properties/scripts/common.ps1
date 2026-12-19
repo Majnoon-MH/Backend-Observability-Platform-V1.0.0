@@ -70,19 +70,41 @@ function New-RandomSecret {
 }
 
 function Initialize-DevEnvFile {
-    # Creates properties/docker/.env from .env.example once, with a random value for every "change-me".
-    if (Test-Path $DevEnvFile) {
+    # Creates properties/docker/.env from .env.example, with a random value for every "change-me". An existing file
+    # keeps its values; keys added to the template since it was created are appended, new passwords random too.
+    $template = @(Get-Content (Join-Path $DockerDir '.env.example'))
+    if (-not (Test-Path $DevEnvFile)) {
+        $lines = foreach ($line in $template) { ConvertTo-DevEnvLine $line }
+        Write-DevEnvFile ((([string[]]$lines) -join "`n") + "`n")
+        Write-Host "Created $DevEnvFile with random development passwords."
+        return
+    }
+
+    $existing = Read-DevEnvFile
+    $missing = @($template | Where-Object { ($_ -match '^\s*([A-Z_]+)=') -and -not $existing.ContainsKey($Matches[1]) })
+    if ($missing.Count -eq 0) {
         Write-Host "Keeping existing $DevEnvFile"
         return
     }
-    $lines = Get-Content (Join-Path $DockerDir '.env.example')
-    $output = foreach ($line in $lines) {
-        if ($line -match '^\s*[A-Z_]+=change-me\s*$') { $line -replace 'change-me', (New-RandomSecret) } else { $line }
-    }
+
+    $content = [System.IO.File]::ReadAllText($DevEnvFile)
+    if ($content.Length -gt 0 -and -not $content.EndsWith("`n")) { $content += "`n" }
+    $added = foreach ($line in $missing) { ConvertTo-DevEnvLine $line }
+    Write-DevEnvFile ($content + (([string[]]$added) -join "`n") + "`n")
+    $names = foreach ($line in $missing) { ($line -split '=', 2)[0].Trim() }
+    Write-Host ("Added to {0}: {1}" -f $DevEnvFile, ($names -join ', '))
+}
+
+function ConvertTo-DevEnvLine {
+    param([string]$Line)
+    if ($Line -match '^\s*[A-Z_]+=change-me\s*$') { return $Line -replace 'change-me', (New-RandomSecret) }
+    return $Line
+}
+
+function Write-DevEnvFile {
     # LF line endings on every OS, like the rest of the repository; UTF-8 without BOM.
-    $content = (([string[]]$output) -join "`n") + "`n"
-    [System.IO.File]::WriteAllText($DevEnvFile, $content, (New-Object System.Text.UTF8Encoding $false))
-    Write-Host "Created $DevEnvFile with random development passwords."
+    param([string]$Content)
+    [System.IO.File]::WriteAllText($DevEnvFile, $Content, (New-Object System.Text.UTF8Encoding $false))
 }
 
 function Read-DevEnvFile {

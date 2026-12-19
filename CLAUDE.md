@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The backend (C# / .NET 10) of a self-hosted **Backend Observability & Operations Platform**. Backend apps send events; the platform stores them safely, groups repeated exceptions into incidents with a review workflow, offers search and summary metrics, and enforces strict access control and audit. The product spec is `docs/Features.md`. The web front-end is built by a **separate agent** from `docs/hand-off.md`.
 
-**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since Step 1 the solution builds and every test tier runs; business features start in Step 2.
+**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since Step 2 (CP-02) the domain model and the PostgreSQL schema exist and are tested; there is no business endpoint yet (Step 3 brings identity and access).
 
 ## Start of every session (work may continue on another PC)
 
@@ -39,11 +39,15 @@ powershell -File properties/scripts/coverage.ps1            # unit+integration+f
 docker compose -f properties/docker/compose.yaml up -d --build --wait   # API :8080 + PostgreSQL 18 :5432 + Keycloak :8081
 powershell -File properties/scripts/smoke.ps1 -Up           # Compose up, wait for /health/ready, run smoke tests
 dotnet run --project src/ObservabilityPlatform.Api          # API on the host at http://localhost:5080 (needs the Compose database)
+dotnet tool run dotnet-ef migrations add <Name> --project src/ObservabilityPlatform.Infrastructure --startup-project src/ObservabilityPlatform.Infrastructure --output-dir Persistence/Migrations   # then docs/CONVENTIONS.md §8.1
+powershell -File properties/scripts/migrations-script.ps1   # idempotent SQL script, how production applies the schema (docs/OPERATIONS.md)
 ```
 
 - `dotnet test` runs in **Microsoft.Testing.Platform mode** (`global.json`, D-029): always pass `--project`; a bare path doesn't work. Coverage uses `coverlet.MTP` options that only `coverage.ps1` passes.
 - Integration, functional and E2E tests need **Docker running** (Testcontainers). Only Windows PowerShell 5.1 is guaranteed on the main dev PC, so scripts must stay 5.1-compatible (they also run under pwsh in CI). Pass any secret argument through `Invoke-Native -Secrets`, so it is masked in the echoed command line (IS-008).
-- `properties/docker/.env` is per PC (git-ignored): Compose passwords and host ports. Windows can reserve host ports (IS-007); the scripts detect this. On the main dev PC, `POSTGRES_PORT=15432`.
+- `properties/docker/.env` is per PC (git-ignored): Compose passwords and host ports. Windows can reserve host ports (IS-007); the scripts detect this. On the main dev PC, `POSTGRES_PORT=15432`. Re-run `setup-dev.ps1` after pulling: it adds keys that are new in `.env.example`. A Compose volume created before CP-02 must be recreated once (`down -v`).
+- **Two database roles (D-030):** the API connects as `observability_app` (`ConnectionStrings:Platform`, least privilege); migrations run as the owner `observability` (`ConnectionStrings:PlatformMigrations`, on startup in Development/Compose only). Grants live in the migrations, so a new table needs its grants there, or the application role can't use it and `ApplicationRoleTests` fails. Tests read and write as the application role (`TestDatabase.ApplicationConnectionString`).
+- **Line endings:** the repo is LF. EF Core's migration generator (CRLF + BOM) and Python text mode on Windows (CRLF) break this; normalize before committing, and before Compose mounts a script into Linux (IS-010).
 - Shared test helpers live in `tests/ObservabilityPlatform.Testing` (template-database fixtures, `PlatformApiFactory`). Every test project gets xUnit v3, Shouldly and coverlet from `properties/build/Tests.props` (any project whose name ends with `Tests`).
 
 ## Architecture (big picture; details in docs/ARCHITECTURE.md)
@@ -55,7 +59,8 @@ dotnet run --project src/ObservabilityPlatform.Api          # API on the host at
 - **Incidents:** the key is `(source, environment, SHA-256(type | main location | endpoint))`, with line numbers stripped. Status machine: `New` → `Reviewed`/`Muted`/`Reopened`, changed only manually (D-002). A recurrence after review only bumps `occurrencesSinceReview`. Status changes use a dedicated `status_version` for optimistic concurrency (not `xmin`, because ingestion updates counters on the same row) and write history plus audit in the same transaction.
 - **Audit:** `audit_log` is append-only, enforced in PostgreSQL by triggers and grants, and written in the same transaction as the change. Security failures are aggregated per minute before being written.
 - **Metrics:** on-demand SQL (`percentile_cont` for p95) with a short HybridCache and `refresh=true`. Responses always echo the exact period.
-- **Conventions:** time only through `TimeProvider` (`FakeTimeProvider` in tests); UUIDv7 IDs; `Result` objects for expected failures mapped to RFC 9457 ProblemDetails; never log tokens, keys or payloads.
+- **Persistence:** snake_case schema with `pk_/fk_/ix_/ux_/ck_` names; check constraints mirror the domain rules; foreign keys are `RESTRICT` (D-034). `audit_log` and `incident_status_changes` are append-only (trigger for the owner, no grant for the application role).
+- **Conventions:** time only through `TimeProvider` (`FakeTimeProvider` in tests); UUIDv7 IDs; `Result` objects for expected failures mapped to RFC 9457 ProblemDetails; never log tokens, keys or payloads. External free text goes through `TextRules.ToStorable` and is cut with `TextRules.Cut`/`Truncate`, never `[..n]` (D-033).
 
 ## Testing requirements (docs/TESTING.md)
 

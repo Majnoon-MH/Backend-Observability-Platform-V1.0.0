@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
 namespace ObservabilityPlatform.Infrastructure.Persistence;
@@ -15,11 +14,6 @@ public sealed class PlatformDbContextDesignTimeFactory : IDesignTimeDbContextFac
     public PlatformDbContext CreateDbContext(string[] args) =>
         Create(Environment.GetEnvironmentVariable(ConnectionVariable));
 
-    internal static PlatformDbContext Create(string? connectionString)
-    {
-        var options = new DbContextOptionsBuilder<PlatformDbContext>()
-            .UseNpgsql(string.IsNullOrWhiteSpace(connectionString) ? PlaceholderConnection : connectionString)
-            .Options;
-        return new PlatformDbContext(options);
-    }
+    internal static PlatformDbContext Create(string? connectionString) =>
+        PlatformDbContextFactory.Create(string.IsNullOrWhiteSpace(connectionString) ? PlaceholderConnection : connectionString);
 }

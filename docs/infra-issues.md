@@ -15,6 +15,13 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-015 | Docs claimed only a superuser could disable the append-only triggers; the tables' owner can too | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-014 | After migrate-on-startup, the API kept an idle pooled connection as the schema owner | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-013 | One U+0000 or lone surrogate in free text (or a cut through an emoji) would fail the whole database write, e.g. an ingestion batch | Bug | High | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-012 | Constraint test expected `23503` when deleting a referenced source; `ON DELETE RESTRICT` reports `23001` | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-011 | The generated EF Core migration failed the build (analyzers on generated code); `migrations remove` needs a database | Tooling | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-010 | CRLF line endings and BOMs written into the working tree on Windows (Python edits, EF Core generator); CRLF breaks the Compose init script | Tooling | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
+| IS-009 | Build broke with MSB3277 (EF Core 10.0.15 vs 10.0.16) after a package that pinned EF Core was removed | Tooling | High | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
 | IS-008 | `setup-dev.ps1` echoed the development database password to the console | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 1 · MEH-D |
 | IS-007 | Windows reserved host port 5432 (and 5173), so `docker compose up` failed: "access forbidden by its access permissions" | Env | Medium | Workaround (port override in this PC's `.env`) | 2026-12-19 · Step 1 · MEH-D |
 | IS-006 | E2E test expected `401` for a wrong password at Keycloak's token endpoint; Keycloak 26.8 answers `400 invalid_grant` | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 1 · MEH-D |
@@ -25,6 +32,51 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-015: Docs overstated who can bypass the append-only triggers
+- **Type:** Security (documentation) · **Severity:** Low (no code change needed: production already keeps the owner's credentials out of the API, D-030) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`, in the final review of the docs
+- **Symptom:** ARCHITECTURE §6.4 and OPERATIONS §1.1 said that only a superuser could disable the triggers on `audit_log` and `incident_status_changes`.
+- **Root cause:** In PostgreSQL the owner of a table may disable or drop its own triggers (`ALTER TABLE … DISABLE TRIGGER`, `DROP TRIGGER`); only internal triggers need a superuser. Checked on the Compose database as `observability`, which is not a superuser, inside a transaction that was rolled back.
+- **Fix:** Both documents now state the limit and the actual protection: no owner credentials in the running application in production (D-030), review of every migration touching these tables, and DDL logging as an option for operators.
+
+### IS-014: The API kept an idle owner connection after migrate-on-startup
+- **Type:** Security · **Severity:** Low (development and Compose only; production applies the script) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`
+- **Symptom:** On the Compose stack, `pg_stat_activity` showed a session of `observability` (the schema owner) next to `observability_app` long after startup.
+- **Root cause:** The migration context used a pooled connection, so the owner's physical connection stayed open in Npgsql's pool (up to 5 minutes idle by default).
+- **Fix:** `ApplyDatabaseMigrationsIfEnabledAsync` turns pooling off for the migrations connection (D-030).
+- **Verification:** `DatabaseStartupTests.ApplyMigrationsOnStartup_EmptyDatabase_AppliesEveryMigrationAsTheOwner` waits until no owner session is left; it fails when pooling is switched back on (checked). On Compose, only `observability_app` stays connected.
+
+### IS-013: Text PostgreSQL can't store would fail whole writes
+- **Type:** Bug · **Severity:** High (one character in one event would have failed a whole ingestion batch) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`, by design review before ingestion existed
+- **Symptom (would have been):** A batch with `"message": "a\u0000b"` (valid JSON) fails with SQLSTATE `22021`/`22P05`; a display name, title or type name cut in the middle of an emoji leaves a lone surrogate, which Npgsql refuses to encode.
+- **Root cause:** PostgreSQL can't store U+0000 in `text` or `jsonb`, and Npgsql's UTF-8 encoder rejects invalid UTF-16. The domain checked lengths but not storability, and cut strings with `[..n]`.
+- **Fix:** D-033. `TextRules.ToStorable` replaces U+0000 and lone surrogates with U+FFFD in every free-text entry point; `TextRules.Cut` and `Truncate` never split a surrogate pair; identifiers keep strict validation.
+- **Verification:** `StorableTextTests` (every entry point), `TextRulesTests` property tests (seeds 5101 and 5102, strict UTF-8 encoding of every output) and the integration round trip `Event_WithNulAndLoneSurrogates_IsStoredWithReplacementCharacters` against PostgreSQL.
+- **Follow-up (Step 4):** JSON with an invalid `\uD800` escape fails deserialization; ingestion must answer it with a clean `400`, not a `500`.
+
+### IS-012: Constraint test expected the wrong SQLSTATE for `RESTRICT`
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`
+- **Root cause:** Deleting a row that an `ON DELETE RESTRICT` foreign key references raises `23001 restrict_violation`; `23503` is for a missing referenced row (and `NO ACTION`).
+- **Fix:** The test expects `23001`; ARCHITECTURE §6.2 lists the SQLSTATEs that later steps map.
+
+### IS-011: Generated migration failed the build; `migrations remove` needs a database
+- **Type:** Tooling · **Severity:** Medium · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`
+- **Symptom:** After `dotnet ef migrations add`, the build failed with CA1861, CA1825 and IDE0005 in the migration file (warnings are errors). `dotnet ef migrations remove` then failed with "Failed to connect to 127.0.0.1:5432".
+- **Root cause:** Analyzers treat the generated migration as hand-written code. `migrations remove` checks the database to see whether the migration was applied.
+- **Fix:** `.editorconfig` marks `Persistence/Migrations/*.cs` as `generated_code = true` (also excluded from coverage). To drop an unapplied migration, delete its files and restore the model snapshot (CONVENTIONS §8.1).
+
+### IS-010: CRLF line endings and BOMs in the working tree
+- **Type:** Tooling · **Severity:** Medium (a CRLF init script breaks the Compose database on first start) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`, before anything ran with the files
+- **Symptom:** `git` warned "CRLF will be replaced by LF" for 36 changed files; `file` reported CRLF in `properties/docker/postgres/init/01-create-databases.sh`; the three migration files started with a UTF-8 BOM.
+- **Root cause:** Python's text mode on Windows writes `\r\n`, and EF Core's migration generator writes CRLF and a BOM. `.gitattributes` (`eol=lf`) would fix the committed content, but Compose bind-mounts the working-tree file into Linux, where `sh` fails on `\r`.
+- **Fix:** All changed files normalized to LF and the BOMs removed; scripted edits now write bytes. CONVENTIONS §8 and §8.1 describe the check. The E2E tier now runs the same init script, so a broken one fails there too.
+
+### IS-009: MSB3277 EF Core version conflict after removing a package
+- **Type:** Tooling · **Severity:** High (the solution didn't build) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`
+- **Symptom:** `MSB3277: Found conflicts between different versions of "Microsoft.EntityFrameworkCore" (10.0.15 vs 10.0.16)` in the Api and Testing projects.
+- **Root cause:** Step 2 replaced `Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore` with its own readiness check. That package had lifted EF Core to 10.0.16 for every consumer. Afterwards only `Microsoft.EntityFrameworkCore.Design` (`PrivateAssets="all"`, so invisible downstream) lifted it inside Infrastructure, while consumers resolved Npgsql's minimum, 10.0.15.
+- **Fix:** Infrastructure references `Microsoft.EntityFrameworkCore.Relational` directly (central version 10.0.16), which pins the patch level for every consumer.
+- **Verification:** `dotnet build ObservabilityPlatform.slnx`: 0 warnings, 0 errors.
 
 ### IS-008: `setup-dev.ps1` echoed the development database password
 - **Type:** Security · **Severity:** Low (a random, development-only password on a local console; never committed, CI doesn't run this script) · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 1, PC `MEH-D`

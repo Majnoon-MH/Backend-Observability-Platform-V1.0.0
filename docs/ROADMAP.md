@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 2, Domain model and persistence (⬜ next) |
-| **Branch** | `step/02-domain-persistence` (create it from `main`) |
-| **Last checkpoint** | CP-01 (2026-12-19, tag `cp-01`, local only) |
-| **Next action** | Start Step 2 from the top of its task list: value objects first, then aggregates, the permission catalog and the first migration. Docker must be running for the integration, functional and E2E tiers. |
-| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432 (see the issue for the permanent fix). |
+| **Step** | 3, Identity, access control and source identity (⬜ next, after the user's go-ahead) |
+| **Branch** | `step/03-identity-access` (create it from `main`) |
+| **Last checkpoint** | CP-02 (2026-12-19, tag `cp-02`, local only) |
+| **Next action** | Ask the user the open questions of SESSION-LOG session 3, including P-002, which Step 3 needs. Then start Step 3 from the top of its task list. Docker must be running for the integration, functional and E2E tiers. |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432. On a PC whose Compose volume predates CP-02, recreate it once (README step 5). |
 
 ---
 
@@ -26,7 +26,7 @@ This is the single source of truth for **what is done, what is next, and where t
 |---|---|---|---|---|---|
 | 0 | Foundations: decisions, docs, project memory | All (planning) | S | ✅ | CP-00 |
 | 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ✅ | CP-01 |
-| 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ⬜ | CP-02 |
+| 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ✅ | CP-02 |
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ⬜ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ⬜ | CP-05 |
@@ -116,22 +116,23 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/02-domain-persistence` · **Spec:** §4, F2, F4, F5, F7, F8 (model) · **Goal:** the domain rules and the database schema they live in.
 
 **Tasks**
-- [ ] Value objects: `Severity`, `ErrorCategory` (unknown input → `Other`), `Endpoint` (normalization, ARCHITECTURE §7.3), `CorrelationId`, `TimeRange` (default 24 h, max 30 days, half-open), `Fingerprint` (§7.2), environment name
-- [ ] Aggregates and entities: `Event`, `Incident` (status machine D-002, counters, since-review, highest severity), `IncidentStatusChange`, `Source` (Active/Disabled/Revoked), `SourceApiKey`, `PlatformUser` (roles, source scope, status), `AuditEntry`
-- [ ] Static role → permission catalog, with the MFA-required permission set (ARCHITECTURE §9.2)
-- [ ] EF Core mappings, initial migration, indexes (§6), UUIDv7 keys, enum storage, `jsonb` attributes
-- [ ] Append-only `audit_log` enforced in the database (triggers + grants); separate application and migration database roles
-- [ ] Migration strategy: apply on startup in Development and Compose; idempotent SQL script or bundle for production
-- [ ] Readiness (`/health/ready`) also fails while a migration is pending (test: an empty database → `503`); Step 1 checks connectivity only
+- [x] Value objects: `Severity`, `ErrorCategory` (unknown input → `Other`), `Endpoint` (normalization, ARCHITECTURE §7.3, lenient per D-035), `CorrelationId`, `TimeRange` (default 24 h, max 30 days, half-open), `Fingerprint` (§7.2), environment name. *(Also `ClientEventId`, `ExceptionTypeName`, `StackFrames`, `IncidentSignature`, and `TextRules` for storable text, D-033.)*
+- [x] Aggregates and entities: `Event`, `Incident` (status machine D-002, counters, since-review, highest severity), `IncidentStatusChange`, `Source` (Active/Disabled/Revoked), `SourceApiKey`, `PlatformUser` (roles, source scope, status), `AuditEntry`
+- [x] Static role → permission catalog, with the MFA-required permission set (ARCHITECTURE §9.2)
+- [x] EF Core mappings, initial migration (`InitialSchema`), indexes (§6), UUIDv7 keys, enum storage, `jsonb` attributes; naming convention, check constraints and `RESTRICT` foreign keys (D-034)
+- [x] Append-only `audit_log` enforced in the database (triggers + grants); separate application and migration database roles (D-030). *(`incident_status_changes` is append-only too. Compose, E2E and the integration fixture create the roles; OPERATIONS.md §1 for production.)*
+- [x] Migration strategy: apply on startup in Development and Compose (as the owner, unpooled); idempotent SQL script for production (`properties/scripts/migrations-script.ps1`, OPERATIONS.md §1.2). *(The script is tested: run twice on an empty database it builds the migrated schema.)*
+- [x] Readiness (`/health/ready`) also fails while a migration is pending (test: an empty database → `503`); Step 1 checks connectivity only
 
 **Tests:** unit (status transitions tested exhaustively, fingerprint and endpoint normalization including property-based tests, time-range rules, permission catalog) · integration (migrations on an empty database, mapping round-trips, unique constraints, audit `UPDATE`/`DELETE`/`TRUNCATE` rejected).
 **Exit criteria:** protocol met. `Domain` coverage at least 95% line and 90% branch.
 
-**Checkpoint CP-02**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-02**: ✅ reached
+- Date: 2026-12-19 · Tag: `cp-02` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 693/693 (including the architecture tests and the seeded property tests) · integration 86/86 · functional 24/24 · e2e 10/10 (PostgreSQL set up by the Compose init script; the API image migrates as the owner and serves as `observability_app`) · smoke 2/2 against the Compose stack (`smoke.ps1 -Up`). The domain commit also builds alone and passes its 670 unit tests.
+- Coverage: overall line 99.89% / branch 99.44% (gates 85/80) · critical Domain line 100.00% / branch 99.65% (gates 95/90); the other critical modules have no code yet. The 4 uncovered branches: one each on the `foreach` lines of `PlatformUser.SetRoles` and `SetSourceScope` (loop body and exit are both tested), and the naming convention's guards for entity types without a table and for alternate keys, neither of which the model has.
+- Exit criteria checked: the idempotent production script builds the same schema as the migrations, and the migrations roll back to an empty database; the application role has exactly the privileges of ARCHITECTURE §6.3; `audit_log` and `incident_status_changes` reject `UPDATE`, `DELETE` and `TRUNCATE` for both roles; `/health/ready` returns `503` for an un-migrated database. On the Compose stack: roles `observability` (owner) and `observability_app`, no `CONNECT` for `PUBLIC`, the Keycloak role is refused on the platform database, and only `observability_app` sessions remain after startup.
+- Notes: The user asked for Step 2 to run without questions; D-030 to D-035 were decided by Claude with the Recommended options. IS-009 to IS-015 were found and fixed. A Compose volume from before CP-02 must be recreated once (README step 5, hand-off §11); this PC's was, after checking it held no platform data. P-002 is applied provisionally with its Recommended option (Auditors don't get exception details) until the user answers.
 
 ---
 
@@ -297,7 +298,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [ ] Smoke suite and `properties/scripts/smoke.ps1` runnable against any environment
 - [ ] Acceptance traceability matrix in TESTING.md §7 complete: every AC has a passing test
 - [ ] OpenAPI contract snapshot test (protects the front-end contract); `docs/api/openapi.json` published
-- [ ] `docs/OPERATIONS.md`: deploy, configure, migrate and upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests
+- [ ] `docs/OPERATIONS.md` (database roles and migrations written in Step 2): deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests
 - [ ] Baseline performance check against the ARCHITECTURE §11 targets (results recorded, not assumed)
 - [ ] Final coverage report, release notes, tag `v1.0.0`
 

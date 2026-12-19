@@ -14,6 +14,45 @@ Template:
 
 ---
 
+## 2026-12-19: Session 3 · PC MEH-D · Step 2 → CP-02 · branch step/02-domain-persistence
+
+**Done**
+- The user started Step 2 and asked for it to run without stopping, with questions saved for later. Every open choice was decided with its Recommended option and recorded as decided by Claude: D-030 (two database roles), D-031 (seeded property tests), D-032 (attribute values as strings), D-033 (storable text), D-034 (schema conventions), D-035 (lenient endpoint normalization).
+- **Domain model:**
+  - Value objects and the incident key (fingerprint from type, main location and endpoint).
+  - Aggregates `Event`, `Incident` (status machine, counters, occurrences since review), `Source` with its API keys, `PlatformUser` and `AuditEntry`.
+  - The role → permission catalog. Auditors get no exception details for now, the Recommended answer to P-002, until the user decides.
+- **Persistence:**
+  - EF Core mappings and the `InitialSchema` migration, with append-only triggers and the grants of the application role.
+  - The snake_case naming convention and check constraints.
+  - Readiness fails while migrations are pending.
+  - Migrate-on-startup runs as the owner, unpooled; `migrations-script.ps1` writes the script for production.
+  - Compose, E2E and the integration fixture create both roles.
+- **Tests:**
+  - Unit: every status transition, property tests, the rules of every aggregate.
+  - Integration: schema, idempotent script, rollback, round trips as the application role, every constraint, the privilege matrix, append-only, concurrency, startup.
+  - Functional: readiness `503` for an un-migrated database.
+- Closing the last coverage gaps found three behaviors without a test: the token rule for long readable endpoint segments, local-function frames in the fingerprint, and looking up an API key by its ID alone. Tests added for all three.
+- Found and fixed IS-009 to IS-015: an EF Core version conflict, CRLF and BOMs from Windows tools, analyzers on the generated migration, a wrong SQLSTATE in a test, text PostgreSQL can't store, an idle owner connection after migrating, and a docs claim that only a superuser could bypass the append-only triggers (the owner can too).
+- This PC's Compose volume predated the roles. After checking that it held no platform data (only the Keycloak dev realm), it was recreated with `down -v` (README step 5).
+- New `docs/OPERATIONS.md` (database roles, production migrations); ARCHITECTURE §6 rewritten; TESTING, CONVENTIONS (migration workflow), hand-off (§9 data rules, §11, §13) and CLAUDE.md updated.
+
+**State at end**
+- Step 2 committed on `step/02-domain-persistence` (domain, persistence, docs), merged into `main` with `--no-ff` and tagged **`cp-02`** locally (nothing pushed, D-028).
+- Test results: build 0 warnings (Debug and Release); unit 693, integration 86, functional 24, E2E 10, smoke 2 (against Compose), all green.
+- Coverage: line 99.89% / branch 99.44%; Domain 100% / 99.65%.
+- The Compose stack is stopped; its volume is kept.
+
+**Next**
+- The user answers the questions below. Then Step 3 (identity, access control and source identity) on a new branch `step/03-identity-access` from `main`.
+
+**Open questions for the user**
+- P-002 (needed in Step 3): should Auditors see full exception details (stack traces)? No, least privilege, with an explicit extra permission that can grant it (Recommended · Cleanest; already applied provisionally). Yes, for all Auditors (Fastest).
+- IS-007 permanent fix on this PC (needs an administrator): restore the Windows default dynamic port range (Recommended · Cleanest), or keep per-PC port overrides in `.env` (Fastest).
+- Go-ahead for Step 3.
+
+---
+
 ## 2026-12-19: Session 2 · PC MEH-D · CP-00 → Step 1 → CP-01 · branch step/01-scaffold
 
 **Done**

@@ -10,7 +10,7 @@ public sealed class TemplateDatabaseTests(DatabaseFixture fixture) : IClassFixtu
     public async Task ClonedDatabase_IsReachableAndFullyMigrated()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var context = fixture.Database.CreateDbContext();
+        await using var context = fixture.Database.CreateApplicationDbContext();
 
         (await context.Database.CanConnectAsync(cancellationToken)).ShouldBeTrue();
         (await context.Database.GetPendingMigrationsAsync(cancellationToken)).ShouldBeEmpty();
@@ -22,8 +22,8 @@ public sealed class TemplateDatabaseTests(DatabaseFixture fixture) : IClassFixtu
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var other = await fixture.Server.CreateDatabaseAsync(cancellationToken);
-        await using var otherContext = other.CreateDbContext();
-        await using var ownContext = fixture.Database.CreateDbContext();
+        await using var otherContext = other.CreateOwnerDbContext();
+        await using var ownContext = fixture.Database.CreateOwnerDbContext();
 
         await otherContext.Database.ExecuteSqlRawAsync("CREATE TABLE isolation_probe (id int)", cancellationToken);
 

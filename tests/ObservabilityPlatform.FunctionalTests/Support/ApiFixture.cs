@@ -2,7 +2,10 @@ using ObservabilityPlatform.Testing.Database;
 
 namespace ObservabilityPlatform.FunctionalTests.Support;
 
-/// <summary>Class fixture: the API with default test settings and its own cloned database.</summary>
+/// <summary>
+/// Class fixture: the API with default test settings and its own cloned database, connected as the least-privilege
+/// application role like production (D-030).
+/// </summary>
 public sealed class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
 {
     /// <summary>The allowlisted browser origin used by the default fixture.</summary>
@@ -22,7 +25,7 @@ public sealed class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
     {
         _database = await Server.CreateDatabaseAsync();
         _factory = new FunctionalApiFactory(
-            _database.ConnectionString,
+            _database.ApplicationConnectionString,
             new Dictionary<string, string?> { ["Cors:AllowedOrigins:0"] = AllowedOrigin });
     }
 

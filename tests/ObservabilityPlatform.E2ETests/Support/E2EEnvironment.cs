@@ -1,4 +1,5 @@
 using DotNet.Testcontainers.Builders;
+using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Images;
 using Testcontainers.Keycloak;
 using Testcontainers.PostgreSql;
@@ -16,10 +17,13 @@ public sealed class E2EEnvironment : IAsyncLifetime
     public const string KeycloakImage = "quay.io/keycloak/keycloak:26.8";
     public const string RealmFile = "realm-observability.dev.json";
     public const string ApiPort = "8080";
+    public const string InitScript = "01-create-databases.sh";
 
-    private const string DatabaseName = "observability";
-    private const string DatabaseUser = "observability";
-    private const string DatabasePassword = "e2e-only-database-password";
+    // Throwaway credentials of the test containers; the roles come from the Compose init script (D-030).
+    private const string SuperuserPassword = "e2e-only-superuser-password";
+    private const string OwnerPassword = "e2e-only-owner-password";
+    private const string ApplicationPassword = "e2e-only-app-password";
+    private const string DatabaseConnection = "Host=postgres;Port=5432;Database=observability;Username={0};Password={1}";
 
     private readonly List<IAsyncDisposable> _resources = [];
 
@@ -46,10 +50,18 @@ public sealed class E2EEnvironment : IAsyncLifetime
         // Sequential start keeps peak memory low on small Docker VMs (IS-004).
         var apiImage = await ResolveApiImageAsync(repositoryRoot);
 
+        // The same init script as Docker Compose creates the platform database, its owner and the application role.
         var postgres = Track(new PostgreSqlBuilder(PostgresImage)
-            .WithDatabase(DatabaseName)
-            .WithUsername(DatabaseUser)
-            .WithPassword(DatabasePassword)
+            .WithDatabase("postgres")
+            .WithUsername("postgres")
+            .WithPassword(SuperuserPassword)
+            .WithEnvironment("PLATFORM_DB_PASSWORD", OwnerPassword)
+            .WithEnvironment("PLATFORM_APP_DB_PASSWORD", ApplicationPassword)
+            .WithEnvironment("KEYCLOAK_DB_PASSWORD", "e2e-only-keycloak-password")
+            .WithResourceMapping(
+                File.ReadAllBytes(Path.Combine(repositoryRoot.FullName, "properties", "docker", "postgres", "init", InitScript)),
+                FilePath.Of("/docker-entrypoint-initdb.d/" + InitScript),
+                fileMode: Unix.FileMode755)
             .WithNetwork(network)
             .WithNetworkAliases("postgres")
             .Build());
@@ -59,8 +71,8 @@ public sealed class E2EEnvironment : IAsyncLifetime
             .WithNetwork(network)
             .WithNetworkAliases("api")
             .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Production")
-            .WithEnvironment("ConnectionStrings__Platform",
-                $"Host=postgres;Port=5432;Database={DatabaseName};Username={DatabaseUser};Password={DatabasePassword}")
+            .WithEnvironment("ConnectionStrings__Platform", Format(DatabaseConnection, "observability_app", ApplicationPassword))
+            .WithEnvironment("ConnectionStrings__PlatformMigrations", Format(DatabaseConnection, "observability", OwnerPassword))
             .WithEnvironment("Database__ApplyMigrationsOnStartup", "true")
             .WithPortBinding(ApiPort, assignRandomHostPort: true)
             .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request
@@ -111,6 +123,9 @@ public sealed class E2EEnvironment : IAsyncLifetime
         await image.CreateAsync();
         return image.FullName;
     }
+
+    private static string Format(string template, string user, string password) =>
+        string.Format(System.Globalization.CultureInfo.InvariantCulture, template, user, password);
 
     private T Track<T>(T resource)
         where T : IAsyncDisposable
