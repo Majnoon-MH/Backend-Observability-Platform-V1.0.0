@@ -1,0 +1,32 @@
+# Build context = repository root (D-004 clarification). The API image needs only:
+# global.json, Directory.Build.props, .editorconfig, properties/build/ and src/.
+
+# Build output and local state (Windows obj/ folders break a Linux restore)
+**/bin/
+**/obj/
+**/TestResults/
+**/artifacts/
+**/coverage/
+**/.vs/
+**/.vscode/
+**/.idea/
+**/*.user
+
+# Not needed in the image
+.git/
+.github/
+.claude/
+.config/
+docs/
+tests/
+properties/docker/
+properties/scripts/
+properties/testing/
+properties/git-hooks/
+
+# Secrets never enter a build context
+**/.env
+**/.env.*
+**/*.pfx
+**/*.key
+**/secrets.json

@@ -1,6 +1,6 @@
 # Testing Strategy
 
-> **Status: strategy defined (Step 0). The test projects are created in Step 1.** This document is binding: a feature is only "done" when its tests in the right tiers exist, pass, and keep the coverage gates green (spec rule 10: planned ≠ completed).
+> **Status: all five tiers, the test kit and the coverage gate exist since Step 1 (CP-01).** This document is binding: a feature is only "done" when its tests in the right tiers exist, pass, and keep the coverage gates green (spec rule 10: planned ≠ completed).
 
 ## 1. Principles
 
@@ -28,7 +28,7 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 **Unit**
 - Covers pure code only. Ports are replaced with small hand-written fakes; NSubstitute is used only when a fake would be heavier than the test.
 - **Property-based tests** (fixed seeds) for the sanitizer ("output never contains any canary secret"), endpoint normalization (idempotent: `normalize(normalize(x)) == normalize(x)`) and fingerprinting (stable across line-number changes).
-- **Architecture tests** (ArchUnitNET) enforce the dependency rule (ARCHITECTURE §4), "Domain references no framework packages", and naming and sealing conventions.
+- **Architecture tests** enforce the dependency rule (ARCHITECTURE §4) at three levels: project files (a forbidden `ProjectReference` fails before any code uses it), compiled assembly references, and type-level dependencies (ArchUnitNET). They also check that Domain and Contracts reference no packages, that concrete classes are sealed, and that no banned package (D-020) is referenced directly or transitively.
 
 **Integration**
 - One PostgreSQL container per test assembly. Migrations are applied **once** to a template database, and each test class gets a fresh database cloned from it (`CREATE DATABASE … TEMPLATE …`). This is fast and lets test classes run in parallel.
@@ -55,19 +55,24 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 ## 3. Coverage policy
 
 **Measured:** unit + integration + functional runs, merged. E2E and smoke run out of process and aren't counted.
-**Tools:** `coverlet.collector` produces Cobertura per run, ReportGenerator merges them into HTML and a summary, and `properties/scripts/coverage.ps1` enforces the thresholds from `properties/testing/coverage-thresholds.json` (built in Step 1).
+**Tools:** `coverlet.MTP` (D-029) produces Cobertura per run, ReportGenerator merges them into HTML and a summary (`artifacts/coverage/report/`), and `properties/scripts/coverage.ps1` enforces the thresholds from `properties/testing/coverage-thresholds.json`. Instrumented: the five `src/` assemblies; EF migrations (`**/Migrations/*.cs`) and source-generator output (`**/*.g.cs`, for example `[LoggerMessage]` code) are excluded.
 
 | Scope | Line | Branch |
 |---|---|---|
 | Whole product (all `src/` assemblies) | ≥ 85% | ≥ 80% |
 | **Critical modules** (below) | **≥ 95%** | **≥ 90%** |
 
-**Critical modules** (the exact namespaces are fixed in Step 1 and mapped in the thresholds file):
-1. `Domain`: everything (status machine, fingerprint, endpoint normalization, value objects).
-2. Ingestion: batch and event validation, sanitization and redaction, idempotent bulk writer, incident upsert.
-3. Incidents: status-change handling, since-review tracking.
-4. Identity and access: permission catalog, policies, MFA requirement, source scope, user status enforcement, API-key generation and verification, privilege rules.
-5. Audit writer.
+**Critical modules** (namespaces fixed in Step 1 in `coverage-thresholds.json`; code for these modules must live in these namespaces):
+
+| # | Module | Classes (namespaces) |
+|---|---|---|
+| 1 | `Domain`: status machine, fingerprint, endpoint normalization, value objects | `ObservabilityPlatform.Domain.*` |
+| 2 | Ingestion: batch and event validation, sanitization and redaction, idempotent bulk writer, incident upsert | `ObservabilityPlatform.Application.Ingestion.*`, `ObservabilityPlatform.Infrastructure.Ingestion.*` |
+| 3 | Incidents: status-change handling, since-review tracking | `ObservabilityPlatform.Application.Incidents.*`, `ObservabilityPlatform.Infrastructure.Incidents.*` |
+| 4 | Identity and access: permission catalog, policies, MFA requirement, source scope, user status, API-key generation and verification, privilege rules | `ObservabilityPlatform.Application.Identity.*`, `ObservabilityPlatform.Infrastructure.Identity.*`, `ObservabilityPlatform.Api.Identity.*` |
+| 5 | Audit writer | `ObservabilityPlatform.Application.Audit.*`, `ObservabilityPlatform.Infrastructure.Audit.*` |
+
+A module with no code yet is reported as `n/a` and passes; its gate applies as soon as matching classes exist.
 
 **Exclusions** are allowed only for generated code (EF migrations, source generators). Hand-written code is never excluded to reach a number. `[ExcludeFromCodeCoverage]` requires a justification comment and a mention in the checkpoint notes.
 
@@ -87,15 +92,21 @@ Test credentials exist only in the test realm and test settings. They are never 
 
 ## 5. Running tests
 
-> Scripts and projects are created in Step 1; these commands become valid at CP-01.
+`dotnet test` runs in Microsoft.Testing.Platform mode (`global.json`, D-029): pass the project with `--project`.
 
 ```powershell
-# Prerequisites: .NET SDK per global.json, Docker Desktop RUNNING (see docs/infra-issues.md IS-001)
+# Prerequisites: .NET SDK per global.json; Docker Desktop RUNNING for integration, functional, E2E (IS-001)
 dotnet build ObservabilityPlatform.slnx
-dotnet test tests/ObservabilityPlatform.UnitTests
+dotnet test --project tests/ObservabilityPlatform.UnitTests
+dotnet test --project tests/ObservabilityPlatform.UnitTests --filter "FullyQualifiedName~CorsSettings"   # one class or test
 powershell -File properties/scripts/test.ps1 -Tier unit|integration|functional|e2e|smoke|all
 powershell -File properties/scripts/coverage.ps1      # unit+integration+functional, merged report + gates
+powershell -File properties/scripts/smoke.ps1 -Up     # start Docker Compose, wait for readiness, run smoke tests
 ```
+
+- **E2E** builds the API image from `properties/docker/Dockerfile` (tag `observability-platform-api:e2e`, kept between runs so Docker's layer cache keeps rebuilds fast), then starts PostgreSQL, the API and Keycloak one after another (IS-004). Set `E2E_API_IMAGE` to reuse a prebuilt image (CI does this), or `E2E_BASE_URL` (+ `E2E_KEYCLOAK_URL`) to test an already running stack.
+- **Smoke** tests are skipped unless `SMOKE_BASE_URL` is set; `smoke.ps1` sets it.
+- **Test kit** (`tests/ObservabilityPlatform.Testing`): `PostgresServerFixture` (assembly fixture: one container, migrated template database), `DatabaseFixture` (class fixture: a cloned database per test class), `CreateEmptyDatabaseAsync` (for migration tests), `PlatformApiFactory` (the real API in process, environment `Testing`, settings passed with `UseSetting`).
 
 Reports are written to `artifacts/` (git-ignored). Checkpoint blocks in ROADMAP.md record the numbers.
 

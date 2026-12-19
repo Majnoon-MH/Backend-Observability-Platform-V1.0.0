@@ -1,0 +1,42 @@
+<Project>
+  <!-- Shared settings for every project. Imported by the root Directory.Build.props (decision D-004). -->
+
+  <PropertyGroup Label="Framework">
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Quality gates: warnings are errors">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Required for IDE0005 (unnecessary usings) to be reported at build time. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true' or '$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+  </PropertyGroup>
+
+  <PropertyGroup Label="NuGet: central versions and vulnerability audit">
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <DirectoryPackagesPropsPath>$(MSBuildThisFileDirectory)Directory.Packages.props</DirectoryPackagesPropsPath>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Project classification">
+    <IsPackable>false</IsPackable>
+    <IsTestAssembly Condition="$(MSBuildProjectName.EndsWith('Tests'))">true</IsTestAssembly>
+    <IsTestKit Condition="'$(MSBuildProjectName)' == 'ObservabilityPlatform.Testing'">true</IsTestKit>
+  </PropertyGroup>
+
+  <ItemGroup Label="Analyzer severities">
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)Analyzers.globalconfig" />
+    <GlobalAnalyzerConfigFiles Include="$(MSBuildThisFileDirectory)Analyzers.Tests.globalconfig"
+                               Condition="'$(IsTestAssembly)' == 'true' or '$(IsTestKit)' == 'true'" />
+  </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Tests.props" Condition="'$(IsTestAssembly)' == 'true'" />
+</Project>

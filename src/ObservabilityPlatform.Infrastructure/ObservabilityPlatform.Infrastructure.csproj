@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- EF Core + Npgsql persistence, hand-written SQL, and adapters for Application ports. -->
+  <ItemGroup>
+    <!-- Options, configuration binding and health checks come from the shared framework the API runs on. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ObservabilityPlatform.Application\ObservabilityPlatform.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ObservabilityPlatform.UnitTests" />
+    <InternalsVisibleTo Include="ObservabilityPlatform.IntegrationTests" />
+  </ItemGroup>
+</Project>

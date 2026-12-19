@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Functional tier: the real API in process (WebApplicationFactory) + real PostgreSQL. Docker must be running. -->
+  <ItemGroup>
+    <!-- Referenced directly (not only through the test kit) so its build targets copy the API's deps.json. -->
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Api\ObservabilityPlatform.Api.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Testing\ObservabilityPlatform.Testing.csproj" />
+  </ItemGroup>
+</Project>

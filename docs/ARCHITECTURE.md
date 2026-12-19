@@ -1,6 +1,6 @@
 # Architecture
 
-> **Status: design (Step 0). Nothing in this document is implemented yet.** Each section names the roadmap step that builds it. Decisions referenced as `D-xxx` are explained in [DECISIONS.md](DECISIONS.md), and product rules come from [Features.md](Features.md) (`F1`…`F8`, `S1`…`S10`, `P1`…`P6`).
+> **Status: design, implemented step by step.** Built in Step 1: the solution structure and dependency rule (§4), the error format, correlation ID and security headers (§8), and the cross-cutting baseline in §10 (validated options, logging, OpenTelemetry, health, global exception handler). Everything else is still design. Each section names the roadmap step that builds it. Decisions referenced as `D-xxx` are explained in [DECISIONS.md](DECISIONS.md), and product rules come from [Features.md](Features.md) (`F1`…`F8`, `S1`…`S10`, `P1`…`P6`).
 
 ## 1. Quality goals that drive the design
 
@@ -56,7 +56,7 @@ src/
   ObservabilityPlatform.Application/     use cases per feature, ports, validation, sanitization
   ObservabilityPlatform.Infrastructure/  EF Core, SQL, migrations, key hashing, caching, adapters
   ObservabilityPlatform.Contracts/       HTTP request/response models (no dependencies)
-  ObservabilityPlatform.Api/             host: endpoints, authN/Z, middleware, OpenAPI, Dockerfile
+  ObservabilityPlatform.Api/             host: endpoints, authN/Z, middleware, OpenAPI
 tests/
   ObservabilityPlatform.Testing/         shared test kit: builders, containers, test token issuer
   ObservabilityPlatform.UnitTests/       + architecture tests
@@ -64,6 +64,9 @@ tests/
   ObservabilityPlatform.FunctionalTests/
   ObservabilityPlatform.E2ETests/
   ObservabilityPlatform.SmokeTests/
+properties/docker/
+  Dockerfile                             API image (build context = repository root)
+  compose.yaml                           API + PostgreSQL + Keycloak for development
 ```
 
 **Dependency rule** (checked by architecture tests):
@@ -357,7 +360,7 @@ incident key       = (source_id, environment or "", fingerprint)
 ## 10. Cross-cutting concerns
 - **Configuration:** strongly typed options per area, validated on start (`ValidateOnStart`). Environment variables override files.
 - **Logging and telemetry (D-022):** JSON console logs and OpenTelemetry (optional OTLP). Every request has a correlation ID. Payloads, tokens and keys are never logged.
-- **Health:** `/health/live` (process up) and `/health/ready` (database reachable, migrations current). Anonymous callers get only `Healthy` or `Unhealthy`.
+- **Health:** `/health/live` (process up) and `/health/ready` (database reachable since Step 1; "no pending migration" is added in Step 2, together with the first migration). Anonymous callers get only `Healthy` or `Unhealthy`.
 - **Time and IDs (D-024):** `TimeProvider` everywhere and `Guid.CreateVersion7()`.
 - **Errors (D-025):** `Result<T>` for expected outcomes; a global exception handler returns a generic 500.
 - **Caching:** `HybridCache` for metrics only. Authentication lookups aren't cached in the MVP; revocation takes effect immediately.

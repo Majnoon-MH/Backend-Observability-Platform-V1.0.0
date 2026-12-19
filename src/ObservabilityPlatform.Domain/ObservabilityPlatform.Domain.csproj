@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Entities, value objects and domain rules (Step 2).
+    Must not reference any other project or framework package (ARCHITECTURE section 4, architecture tests).
+  -->
+</Project>

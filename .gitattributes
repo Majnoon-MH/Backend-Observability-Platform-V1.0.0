@@ -1,7 +1,8 @@
-# Normalize line endings in the repository; check out with the platform's native endings.
-* text=auto
+# LF everywhere (repository and working tree) so every PC and OS sees identical files.
+# Windows tools (Visual Studio, Rider, VS Code, PowerShell 5.1+) all handle LF.
+* text=auto eol=lf
 
-# Files executed by sh must keep LF on every platform (git hooks, shell scripts).
+# Files executed by sh must be LF (already implied above; kept explicit).
 *.sh text eol=lf
 properties/git-hooks/* text eol=lf
 

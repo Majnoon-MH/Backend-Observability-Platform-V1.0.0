@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Shared test kit (TESTING.md section 2): the PostgreSQL template-database fixture and the in-process API factory.
+    Used by the integration and functional tiers. E2E and smoke tests run out of process and don't reference it.
+  -->
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Api\ObservabilityPlatform.Api.csproj" />
+  </ItemGroup>
+</Project>

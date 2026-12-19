@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Use cases organized by feature, ports, validation and sanitization (Steps 2+). No infrastructure or web dependencies. -->
+  <ItemGroup>
+    <ProjectReference Include="..\ObservabilityPlatform.Domain\ObservabilityPlatform.Domain.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Contracts\ObservabilityPlatform.Contracts.csproj" />
+  </ItemGroup>
+</Project>

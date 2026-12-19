@@ -1,0 +1,134 @@
+{
+  "realm": "observability",
+  "displayName": "Observability Platform (DEVELOPMENT ONLY)",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "editUsernameAllowed": false,
+  "internationalizationEnabled": false,
+  "passwordPolicy": "length(12) and notUsername and notEmail",
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "eventsListeners": ["jboss-logging"],
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "clients": [
+    {
+      "clientId": "observability-web",
+      "name": "Observability web front-end",
+      "description": "Public browser client: Authorization Code + PKCE (S256). Development origins only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "frontchannelLogout": true,
+      "redirectUris": ["http://localhost:5173/*", "http://localhost:3000/*"],
+      "webOrigins": ["http://localhost:5173", "http://localhost:3000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:3000/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience: observability-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "observability-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "observability-e2e",
+      "name": "E2E and smoke tests (development only)",
+      "description": "Public client with the password grant, for automated tests against this dev realm only.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "protocolMappers": [
+        {
+          "name": "audience: observability-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "observability-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "e2e-operator",
+      "enabled": true,
+      "email": "e2e-operator@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "Operator",
+      "credentials": [{ "type": "password", "value": "Dev-Operator-2026!", "temporary": false }]
+    },
+    {
+      "username": "e2e-auditor",
+      "enabled": true,
+      "email": "e2e-auditor@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "Auditor",
+      "credentials": [{ "type": "password", "value": "Dev-Auditor-2026!", "temporary": false }]
+    },
+    {
+      "username": "e2e-admin",
+      "enabled": true,
+      "email": "e2e-admin@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "Administrator",
+      "credentials": [{ "type": "password", "value": "Dev-Admin-2026!", "temporary": false }]
+    },
+    {
+      "username": "e2e-superadmin",
+      "enabled": true,
+      "email": "e2e-superadmin@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "SuperAdministrator",
+      "credentials": [{ "type": "password", "value": "Dev-SuperAdmin-2026!", "temporary": false }]
+    }
+  ]
+}
