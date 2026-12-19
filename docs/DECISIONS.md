@@ -51,13 +51,19 @@ Every technical and product decision for this project is recorded here, so that 
 | D-033 | Text that PostgreSQL can't store | Free text: U+0000 and lone surrogates become U+FFFD; identifiers: validated strictly; cuts never split a surrogate pair | Recommended · Cleanest | Claude | Accepted |
 | D-034 | Schema conventions | One snake_case naming convention; check constraints mirror the domain rules; FKs only for structural links; both history tables append-only | Recommended · Cleanest | Claude | Accepted |
 | D-035 | Endpoint normalization | Lenient: any method word and absolute URLs are requests, everything else is an operation name; reject only unusable values | Recommended | Claude | Accepted |
+| D-036 | Auditors and exception details | Auditors don't get `events.read-exception-details`; adding it later is one catalog line (resolves P-002) | Recommended · Cleanest | Claude | Accepted |
+| D-037 | Recognizing a multi-factor sign-in | The token's `amr` claim (the realm's flows record `pwd` and `otp`); accepted `amr`/`acr` values are configurable; Keycloak requires OTP from the `platform-admins` group | Recommended · Fastest | Claude | Accepted |
+| D-038 | Deny by default without hiding 404 and 405 | Fallback policy: signed in **and** the endpoint declares a policy; requests that match no route pass through, so unknown paths stay `404` and wrong methods `405` | Recommended · Cleanest | Claude | Accepted |
+| D-039 | First users and their roles | Configuration bootstrap: `Bootstrap:SuperAdministratorSubject` (only while no active SuperAdministrator exists) and `Bootstrap:Users` (initial roles and scope at first sign-in only); both audited | Recommended · Fastest | Claude | Accepted |
+| D-040 | Writing security events and key usage | In-memory, per-minute aggregation (at most 5,000 groups a minute plus one overflow row per action), written every 10 s and at shutdown; `last_used_at` batched the same way | Recommended | Claude | Accepted |
+| D-041 | Token validation settings | JwtBearer with original claim names, no error details in challenges, clock skew ≤ 30 s, HTTPS metadata by default, optional internal `MetadataAddress` | Recommended · Cleanest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
 | ID | Question | Step | Options (labels) |
 |---|---|---|---|
 | P-001 | Retention periods for events, incidents, audit and security records | 9 | Proposed defaults: events 90 days, incidents 400 days after last seen, audit & security records 7 years (Recommended). Shorter defaults, e.g. 30 days / 180 days / 2 years (Fastest). Make each value configurable either way. |
-| P-002 | Should Auditors see full exception details (stack traces)? | 3 | No, least privilege; an explicit extra permission can grant it (Recommended · Cleanest). Yes for all Auditors (Fastest). |
+| ~~P-002~~ | ~~Should Auditors see full exception details (stack traces)?~~ | Resolved by D-036 | No (least privilege); the user can still overrule it |
 | P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
 | ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
 | P-005 | Show Keycloak sign-in failures inside the platform's security view? | 8 | Keep them in Keycloak's admin console and event log for the MVP (Fastest). Pull them in through the Keycloak Admin API so everything is in one place (Cleanest). |
@@ -185,6 +191,7 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
 - **Decision:** Use framework built-ins first (DI, options, logging, rate limiting, ProblemDetails, OpenAPI, HybridCache, `TimeProvider`).
   - **Approved:** Npgsql + EF Core, FluentValidation, Scalar.AspNetCore, OpenTelemetry, xUnit v3, Shouldly, NSubstitute, Bogus, Testcontainers, coverlet, ReportGenerator, ArchUnitNET, Otp.NET (tests only), Stryker.NET (tool). Test databases are isolated by cloning a migrated template database, so Respawn isn't needed.
+  - **Added in Step 3:** `Microsoft.AspNetCore.Authentication.JwtBearer` (Microsoft, the framework's own JWT handler). `Microsoft.Bcl.Cryptography` is pinned only to lift a vulnerable transitive version (IS-016). The E2E tests compute TOTP codes with a 20-line RFC 6238 helper instead of Otp.NET.
   - **Banned (license changed to commercial):** MediatR ≥ 13, AutoMapper ≥ 15, FluentAssertions ≥ 8, MassTransit ≥ 9. Use plain handlers, explicit mapping and Shouldly instead.
   - Package versions are managed centrally in `properties/build/`. NuGet vulnerability auditing is on, and its warnings fail the build.
 
@@ -263,3 +270,35 @@ Every technical and product decision for this project is recorded here, so that 
 - **Context:** The first design accepted only known HTTP methods. Real sources send request lines (`GET /x HTTP/1.1`), absolute URLs, extension methods (`PROPFIND`) and non-HTTP operation names.
 - **Decision:** A path or absolute `http(s)` URL, optionally after one word of letters (the method), is a request and becomes `METHOD /path/template`; anything else is an operation name with whitespace collapsed (a URL-like name loses its query and fragment). Only unusable values are rejected: empty, more than 2,048 characters, control characters, or more than 300 characters after normalization. Rules: ARCHITECTURE §7.3.
 - **Rejected:** Rejecting unknown methods (Cleanest data, but it drops real events at ingestion over a label).
+
+### D-036: Auditors don't see exception details (resolves P-002)
+- **Status:** Accepted · **By:** Claude (the user asked for the remaining steps to be done without questions) · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended · Cleanest
+- **Decision:** `events.read-exception-details` (exception message and stack trace) stays with Operators and SuperAdministrators. Auditors see events, incidents and metrics without those fields. If an organization wants Auditors to see them, it is one line in `PermissionCatalog`, or a person can hold both roles (§9.2).
+- **Why:** Stack traces can carry internal paths, data values and fragments of secrets that the sanitizer missed; Auditors need to see *that* something happened and who acted, not the internals (least privilege, S2).
+- **Rejected:** All Auditors see details (Fastest, but widens exposure of the most sensitive field for no audit need).
+
+### D-037: A multi-factor sign-in is recognized from `amr`
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended · Fastest
+- **Context:** The 🔐 permissions need proof of a multi-factor sign-in (S3). Keycloak's default flows put `acr: "1"` in every token and no `amr` at all; real step-up (`acr` levels) needs per-client level-of-authentication mappings and `acr_values` handling in the front-end.
+- **Decision:** The dev realm's own flows (`browser with mfa`, `direct grant with mfa`) record how the person signed in in `amr` (`pwd`, plus `otp` after a one-time code), and require OTP from every member of the `platform-admins` group. The API accepts a token as multi-factor when one of `Authentication:Mfa:AcceptedAmrValues` (default `otp`, `mfa`, `hwk`) is in `amr`, or one of `AcceptedAcrValues` (default none) is the `acr`. Another identity provider is supported by configuration only. A token without it gets `403 mfa-required` on 🔐 actions; the remedy is a second factor for that account (group membership in Keycloak), then a new sign-in.
+- **Rejected:** `acr`-based step-up (Cleanest by the standard, but more moving parts in Keycloak and the front-end for the same protection; it can be switched on later through `AcceptedAcrValues` without code changes).
+
+### D-038: Deny by default without hiding 404 and 405
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended · Cleanest
+- **Decision:** The fallback authorization policy needs a signed-in person **and** an endpoint that declared its own policy (`RequirePermission`, `RequireSignedInUser`, `RequireSourceApiKey` or `AllowAnonymous`). An endpoint without one is refused (`401`/`403`) and recorded as `endpoint without access policy`. Requests that match no route are not endpoints, so they pass the fallback and still answer `404`/`405`. A functional test enumerates every endpoint and fails if one has no declared policy or is missing from the authorization matrix.
+- **Rejected:** A plain "authenticated user" fallback (an endpoint that forgot its permission would be open to every signed-in person); refusing unknown routes with `401` (hides `404`/`405` from callers that are signed in, and from the error contract).
+
+### D-039: First users get their roles from configuration
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended · Fastest
+- **Decision:** `Bootstrap:SuperAdministratorSubject` names the subject (the OIDC `sub`; the API trusts one issuer) that becomes SuperAdministrator on sign-in **while no active SuperAdministrator exists**, audited as `bootstrap.super_administrator_applied`. `Bootstrap:Users` lists subjects with initial roles and source scope, applied only when that person is provisioned (first sign-in), and noted in the `user.provisioned` audit entry. Later changes go through user administration (Step 8). Invalid settings stop the API at startup. Development settings give the dev realm's users their roles; production starts with the super-administrator subject only.
+- **Rejected:** A seed migration or an admin CLI (more code and an extra deployment step for a one-time action); roles from Keycloak token claims (would split role management across two systems and bypass the platform's audit).
+
+### D-040: Security events and key usage are written by a background flusher
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended
+- **Decision:** Refused requests (`security.authentication_failed`, `security.access_denied`, `security.mfa_required`) are counted in memory per minute and per group (action, actor, target, reason, client IP); one audit row per group carries the count, the first time and the first correlation ID. At most 5,000 groups a minute are kept; the rest of that minute are counted in one anonymous overflow row per action. API-key last uses are collected the same way, at most one write per key a minute. A hosted service writes finished minutes every 10 seconds and everything at shutdown; a failed write keeps the data in memory for the next run.
+- **Consequences:** Memory stays bounded under a credential flood, and refusals never wait for the database. A crash loses at most the counts of the last minute or so (the audit of *changes* is unaffected: it is written in the same transaction as the change). Several API instances each write their own rows.
+- **Rejected:** One audit row per refusal (a flood of bad credentials becomes a flood of writes); a queue or extra table (more moving parts for counts).
+
+### D-041: Token validation settings
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 3) · **Labels:** Recommended · Cleanest
+- **Decision:** `Authentication:Authority` is both the expected issuer and, by default, where the OIDC metadata is read; `Authentication:MetadataAddress` can point at an internal address instead (Docker Compose reads Keycloak over the Compose network while tokens carry the browser-facing issuer). `RequireHttpsMetadata` defaults to `true`; only the local stacks turn it off. Audience `observability-api`, signed tokens with an expiry, clock skew at most 30 s (startup fails otherwise). Claim names stay as issued (`MapInboundClaims = false`). Challenges are a plain `WWW-Authenticate: Bearer` without error details, and rejected tokens are recorded with a fixed reason, never the token or the exception message.

@@ -15,6 +15,11 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-020 | Another project's mutation-testing run shared the Docker VM: two functional tests timed out (passed on rerun) and an E2E image build ran past 25 minutes | Env | Medium | Workaround | 2026-12-19 · Step 3 · MEH-D |
+| IS-019 | A planned "HTTPS metadata in Production" startup check would have stopped the E2E stack and TLS-proxy deployments | Bug | Medium | Fixed (2026-12-19, before commit) | 2026-12-19 · Step 3 · MEH-D |
+| IS-018 | Functional tests compared stored audit JSON as text; PostgreSQL `jsonb` normalizes spacing and key order | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 3 · MEH-D |
+| IS-017 | A group's root route keeps a trailing slash in its pattern (`/api/v1/admin/sources/`), so the matrix-completeness test and endpoint names in security records didn't match | Bug | Low | Fixed (2026-12-19) | 2026-12-19 · Step 3 · MEH-D |
+| IS-016 | Build failed with NU1903: `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16 brings a vulnerable `Microsoft.Bcl.Cryptography` 10.0.2 (GHSA-jhxf-6qff-p2jg) | Security | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 3 · MEH-D |
 | IS-015 | Docs claimed only a superuser could disable the append-only triggers; the tables' owner can too | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
 | IS-014 | After migrate-on-startup, the API kept an idle pooled connection as the schema owner | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
 | IS-013 | One U+0000 or lone surrogate in free text (or a cut through an emoji) would fail the whole database write, e.g. an ingestion batch | Bug | High | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
@@ -32,6 +37,41 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-020: A second project's test run saturated the shared Docker VM
+- **Type:** Env · **Severity:** Medium · **Status:** Workaround · **Found:** 2026-12-19, Step 3, PC `MEH-D`
+- **Symptom:** During CP-03 verification, `MeTests.Me_DescribesTheSignedInPerson(mfa: True)`, `MeTests.ConfiguredSuperAdministrator_…` and `StartupTests.ApplyMigrationsOnStartup_…` failed after 19–34 s (the status was not `200`); a rerun passed 13/13. The E2E run, which builds the API image through the Docker API, was still building after 25 minutes and was stopped.
+- **Root cause:** A Stryker.NET run of another project on the same PC kept starting test processes, each with its own PostgreSQL container, on the Docker VM that has only 2 CPUs and 2.8 GiB (IS-004). Database connections and the image build starved; no product or test defect was found.
+- **Workaround:** Build the API image once with the Docker CLI (`docker build -f properties/docker/Dockerfile -t observability-platform-api:e2e -t observability-platform-api:dev .`), run E2E with `E2E_API_IMAGE=observability-platform-api:e2e`, and rerun a tier that failed only by timeout once the VM is free. Don't stop the other project's processes or containers.
+- **Fix (optional):** Give Docker more resources (`%UserProfile%\.wslconfig`: `memory=6GB`, `processors=4`, then `wsl --shutdown`), or avoid running two projects' container test suites at once.
+
+### IS-019: An HTTPS-only metadata check would have broken real deployments
+- **Type:** Bug · **Severity:** Medium · **Status:** Fixed (2026-12-19, before the first Step 3 commit) · **Found:** 2026-12-19, Step 3, PC `MEH-D`
+- **Symptom:** A first draft of `AuthenticationSettingsValidator` refused `RequireHttpsMetadata = false` whenever the environment was `Production`.
+- **Root cause:** The E2E stack runs the production image against plain-HTTP Keycloak on a Docker network, and a production API behind a TLS-terminating proxy may legitimately read the metadata over an internal HTTP address (`MetadataAddress`).
+- **Fix:** Removed the environment check. HTTPS stays the default (`RequireHttpsMetadata = true`, and then the authority and metadata address must be `https`); turning it off is an explicit setting, documented in OPERATIONS "Authentication" and D-041.
+- **Verification:** `AuthenticationSettingsTests` (unit) and the E2E tier (production image + Keycloak over HTTP).
+
+### IS-018: Stored audit JSON compared as text
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 3, PC `MEH-D`
+- **Symptom:** Three functional tests failed: expected `{"status":"Active"}`, read back `{"status": "Active"}` with keys reordered.
+- **Root cause:** `audit_log.before`/`after` are `jsonb`, which stores a parsed form; PostgreSQL prints it with its own spacing and key order.
+- **Fix:** Tests parse the stored JSON (`StoredRecords.Json`) and compare properties. The product behavior was correct.
+- **Verification:** Functional tier green.
+
+### IS-017: Group root routes keep a trailing slash
+- **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 3, PC `MEH-D`
+- **Symptom:** The "every endpoint is in the authorization matrix" test reported `/api/v1/admin/sources/` as missing, and security records named the endpoint with a trailing slash.
+- **Root cause:** `MapGroup("/admin/sources").MapGet(string.Empty, …)` produces the route pattern text `/api/v1/admin/sources/`; ASP.NET Core still matches the path without the slash.
+- **Fix:** `PlatformAuthorizationResultHandler.DescribeEndpoint` and the matrix test trim the trailing slash (`/` alone becomes `(no route)`).
+- **Verification:** `AccessPolicyTests`, `AccessDecisionTests.Endpoints_AreDescribedByMethodAndRouteTemplate`.
+
+### IS-016: Vulnerable transitive `Microsoft.Bcl.Cryptography` from the JwtBearer package
+- **Type:** Security · **Severity:** Medium · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 3, PC `MEH-D`
+- **Symptom:** `dotnet build` failed with `NU1903` (warnings are errors) right after adding `Microsoft.AspNetCore.Authentication.JwtBearer` 10.0.16.
+- **Root cause:** JwtBearer 10.0.16 → `Microsoft.IdentityModel.*` 8.19.2 → `Microsoft.Bcl.Cryptography` 10.0.2, which has advisory GHSA-jhxf-6qff-p2jg.
+- **Fix:** `Microsoft.Bcl.Cryptography` 10.0.16 is pinned centrally (`properties/build/Directory.Packages.props`) and referenced directly by the Api project, with comments naming this issue. Remove the pin once JwtBearer brings a fixed version by itself (check with `dotnet list package --vulnerable --include-transitive`).
+- **Verification:** Clean build with NuGet auditing on; all tiers green.
 
 ### IS-015: Docs overstated who can bypass the append-only triggers
 - **Type:** Security (documentation) · **Severity:** Low (no code change needed: production already keeps the owner's credentials out of the API, D-030) · **Status:** Fixed (2026-12-19, tag `cp-02`) · **Found:** 2026-12-19, Step 2, PC `MEH-D`, in the final review of the docs

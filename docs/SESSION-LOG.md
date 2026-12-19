@@ -14,6 +14,34 @@ Template:
 
 ---
 
+## 2026-12-19: Session 4 · PC MEH-D · Step 3 → CP-03 · branch step/03-identity-access
+
+**Done**
+- The user asked for **all remaining steps to be done without asking**, with only critical questions saved for their return. Open choices take their Recommended option and are recorded as decided by Claude: D-036 (Auditors without exception details; resolves P-002), D-037 (MFA from `amr`, OTP for `platform-admins`), D-038 (deny by default, 404/405 kept), D-039 (bootstrap users from configuration), D-040 (background writer for security events and key usage), D-041 (token validation settings).
+- **People:** JwtBearer against Keycloak (no default scheme, original claim names, fixed rejection reasons); provisioning without roles on first sign-in, profile refresh, disabled accounts refused; bootstrap SuperAdministrator and initial roles from configuration, all audited; `GET /api/v1/me`.
+- **Authorization:** one policy per endpoint, a fallback requirement for endpoints without one, `403 forbidden` / `mfa-required` / `account-disabled` problems, and a security record for each refusal.
+- **Sources:** the `ApiKey` scheme (`obs_<keyId>_<secret>`, SHA-256, constant time, one identical `401` for every refusal), key-usage throttling, and source administration (register, list, get, disable, enable, revoke, create and revoke keys), all audited.
+- **Keycloak realm:** `browser with mfa` and `direct grant with mfa` flows, `amr` mappers, `platform-admins` group with conditional OTP, fixed user IDs, `e2e-admin-nootp`. Compose: issuer and back-channel settings (`KC_HOSTNAME_BACKCHANNEL_DYNAMIC`, `MetadataAddress`); `setup-dev.ps1` sets the Keycloak authority for `dotnet run`.
+- **Tests:** unit (key format, authenticator, sign-in, aggregator, handlers, access decisions, settings, problem mapping), integration (repositories, sign-in race, unit of work, source queries, credential lookup, usage writer, background flusher), functional (authorization matrix, no unprotected endpoint, tokens, API keys, `/me`, source administration, security records and leak canaries), E2E (real Keycloak sign-in per role with TOTP, MFA refusal, forbidden operator, tampered token), smoke (`401` on a protected endpoint).
+- Contract: the key-revoke route became `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, so it can't be mixed up with the public `keyId`). hand-off §2–§11 and §13 updated.
+- Found and logged IS-016 to IS-020: a vulnerable transitive package from JwtBearer (pinned), group root routes with a trailing slash, `jsonb` normalization in tests, an HTTPS check that would have broken real deployments (removed before commit), and another project's test run saturating the shared Docker VM.
+
+**State at end**
+- Step 3 committed on `step/03-identity-access` (code and tests, then docs), merged into `main` with `--no-ff` and tagged **`cp-03`** locally (nothing pushed, D-028).
+- Test results: build 0 warnings (Debug and Release); unit 890, integration 101, functional 165, E2E 23, smoke 3 (against a fresh Compose stack), all green; the sign-in E2E classes also pass against Compose (19).
+- Coverage: line 99.90% / branch 98.65%; Identity and access 100% / 96.75%; Audit writer 99.48% / 97.62%; Domain 100% / 99.65%.
+- This PC's Compose volume was recreated (`down -v`) for the new realm after checking that it held no platform data; the stack is stopped and the volume kept.
+
+**Next**
+- Step 4 (event collection) on `step/04-ingestion` from `main`, then Steps 5 to 10 in order, without questions (the user's standing instruction).
+
+**Open questions for the user** (none blocks the work)
+- Review the decisions taken without you: D-030 to D-041 (DECISIONS.md). Any of them can be overruled.
+- IS-007 permanent fix on this PC (needs an administrator): restore the Windows default dynamic port range (Recommended · Cleanest), or keep per-PC port overrides in `.env` (Fastest).
+- P-006 and P-007 (front-end) are for when front-end work starts: token handling in the browser (BFF, Recommended · Cleanest; or PKCE in the browser, Fastest) and where the front-end code lives (separate repository, Recommended · Cleanest; or `src/web/`, Fastest).
+
+---
+
 ## 2026-12-19: Session 3 · PC MEH-D · Step 2 → CP-02 · branch step/02-domain-persistence
 
 **Done**
