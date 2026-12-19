@@ -10,23 +10,41 @@
     "modules": [
       {
         "name": "Domain (status machine, fingerprint, endpoint normalization, value objects)",
-        "classes": [ "ObservabilityPlatform.Domain.*" ]
+        "classes": [
+          "ObservabilityPlatform.Domain.*"
+        ]
       },
       {
         "name": "Ingestion (validation, sanitization, idempotent bulk writer, incident upsert)",
-        "classes": [ "ObservabilityPlatform.Application.Ingestion.*", "ObservabilityPlatform.Infrastructure.Ingestion.*" ]
+        "classes": [
+          "ObservabilityPlatform.Application.Ingestion.*",
+          "ObservabilityPlatform.Infrastructure.Ingestion.*"
+        ]
       },
       {
         "name": "Incidents (status changes, since-review tracking)",
-        "classes": [ "ObservabilityPlatform.Application.Incidents.*", "ObservabilityPlatform.Infrastructure.Incidents.*" ]
+        "classes": [
+          "ObservabilityPlatform.Application.Incidents.*",
+          "ObservabilityPlatform.Infrastructure.Incidents.*"
+        ]
       },
       {
-        "name": "Identity and access (permissions, policies, MFA, source scope, user status, API keys)",
-        "classes": [ "ObservabilityPlatform.Application.Identity.*", "ObservabilityPlatform.Infrastructure.Identity.*", "ObservabilityPlatform.Api.Identity.*" ]
+        "name": "Identity and access (permissions, policies, MFA, source scope, user status, API keys and their issuance)",
+        "classes": [
+          "ObservabilityPlatform.Application.Identity.*",
+          "ObservabilityPlatform.Application.Administration.Sources.*",
+          "ObservabilityPlatform.Infrastructure.Identity.*",
+          "ObservabilityPlatform.Api.Identity.*",
+          "ObservabilityPlatform.Api.Security.*"
+        ]
       },
       {
-        "name": "Audit writer",
-        "classes": [ "ObservabilityPlatform.Application.Audit.*", "ObservabilityPlatform.Infrastructure.Audit.*" ]
+        "name": "Audit writer (audit trail, security-event aggregation and flush)",
+        "classes": [
+          "ObservabilityPlatform.Application.Audit.*",
+          "ObservabilityPlatform.Application.Security.*",
+          "ObservabilityPlatform.Infrastructure.Audit.*"
+        ]
       }
     ]
   }

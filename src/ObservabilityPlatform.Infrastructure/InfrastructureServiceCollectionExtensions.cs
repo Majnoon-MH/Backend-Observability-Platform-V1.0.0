@@ -1,13 +1,25 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using ObservabilityPlatform.Application.Administration.Sources;
+using ObservabilityPlatform.Application.Common;
+using ObservabilityPlatform.Application.Identity;
+using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Infrastructure.Administration;
+using ObservabilityPlatform.Infrastructure.Audit;
+using ObservabilityPlatform.Infrastructure.Identity;
 using ObservabilityPlatform.Infrastructure.Persistence;
 
 namespace ObservabilityPlatform.Infrastructure;
 
 public static class InfrastructureServiceCollectionExtensions
 {
-    /// <summary>Registers persistence (EF Core + Npgsql), its options and its readiness check.</summary>
+    /// <summary>
+    /// Registers persistence (EF Core + Npgsql), its options and readiness check, the adapters of the Application ports,
+    /// and the background flush of security events and key usage. The host registers <see cref="IRequestContext"/>;
+    /// without one, audit entries get no correlation ID or client IP.
+    /// </summary>
     public static IServiceCollection AddPlatformInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -29,6 +41,17 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddHealthChecks()
             .AddCheck<DatabaseReadinessCheck>(DatabaseReadinessCheck.Name, tags: [HealthCheckTags.Ready]);
+
+        services.TryAddSingleton<IRequestContext>(NoRequestContext.Instance);
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IAuditTrail, AuditTrail>();
+        services.AddScoped<IPlatformUserRepository, PlatformUserRepository>();
+        services.AddScoped<ISourceRepository, SourceRepository>();
+        services.AddScoped<ISourceQueries, SourceQueries>();
+        services.AddScoped<ISourceCredentialStore, SourceCredentialStore>();
+        services.AddScoped<IApiKeyUsageWriter, ApiKeyUsageWriter>();
+        services.AddSingleton<BackgroundAuditFlusher>();
+        services.AddHostedService<BackgroundAuditFlushService>();
 
         return services;
     }

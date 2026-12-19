@@ -3,6 +3,7 @@ using ObservabilityPlatform.Api.ErrorHandling;
 using ObservabilityPlatform.Api.Health;
 using ObservabilityPlatform.Api.Middleware;
 using ObservabilityPlatform.Api.OpenApi;
+using ObservabilityPlatform.Api.Security;
 using ObservabilityPlatform.Api.Telemetry;
 using ObservabilityPlatform.Infrastructure;
 
@@ -23,6 +24,8 @@ public static class PlatformApiExtensions
         builder.Services.AddPlatformOpenApi(builder.Configuration);
         builder.Services.AddPlatformTelemetry(builder.Configuration);
         builder.Services.AddPlatformInfrastructure(builder.Configuration);
+        builder.Services.AddPlatformApplication(builder.Configuration);
+        builder.Services.AddPlatformSecurity(builder.Configuration);
         return builder;
     }
 
@@ -36,9 +39,11 @@ public static class PlatformApiExtensions
         app.UseExceptionHandler();
         app.UseStatusCodePages();
         app.UseCors();
+        app.UsePlatformSecurity();
 
         app.MapPlatformHealthChecks();
         app.MapPlatformOpenApi();
+        app.MapPlatformEndpoints();
         return app;
     }
 }

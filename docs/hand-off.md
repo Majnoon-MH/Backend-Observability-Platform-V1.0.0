@@ -27,9 +27,9 @@ There are four human roles. A person can hold several, and they add up. The back
 | Role | Purpose | Key permissions |
 |---|---|---|
 | **Operator** | Investigates failures and reviews incidents | read events (with exception details), read incidents and their history, change incident status, read metrics |
-| **Auditor** | Read-only reviewer | read events (exception details hidden for now, P-002), incidents, history, metrics, audit, security activity |
-| **Administrator** | Manages users (non-privileged roles) and sources | read and manage users and sources, read audit and security activity, **with MFA** |
-| **SuperAdministrator** | Highest level; very few people | everything, including granting admin roles and security settings, **with MFA** |
+| **Auditor** | Read-only reviewer | read events (exception details hidden, D-036), incidents, history, metrics, audit, security activity |
+| **Administrator** | Manages users (non-privileged roles) and sources | read users and sources, read audit and security activity; **managing** users and sources needs **MFA** |
+| **SuperAdministrator** | Highest level; very few people | everything, including granting admin roles and security settings; managing needs **MFA** |
 
 Reporting applications (sources) are **not people**. They never sign in to the UI.
 
@@ -41,7 +41,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 | Checkpoint | What you can integrate | Notes |
 |---|---|---|
 | **CP-01** ✅ | Local stack (`docker compose`), health endpoints, OpenAPI document, Keycloak realm with test users | **Reached 2026-12-19.** No business endpoints yet |
-| **CP-03** | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | Start real auth integration here |
+| **CP-03** ✅ | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | **Reached 2026-12-19.** Start real auth integration here |
 | **CP-04** | Event ingestion (only for generating test data; the UI doesn't call it) | Use it to seed realistic data |
 | **CP-05** | **Events** list, filters and details | |
 | **CP-06** | **Incidents** list, details, related events, status changes and history | |
@@ -60,6 +60,9 @@ Before a checkpoint is reached, build that area against **mocks** that follow th
 | D-007 | REST/JSON under `/api/v1`, OpenAPI 3.1, RFC 9457 errors | Decided |
 | D-013 | Permission-based access, source scope, MFA for admin permissions, `404` for out-of-scope records | Decided |
 | D-019 | Offset paging (`page`, `pageSize`) with `totalCount` | Decided |
+| D-036 | Auditors don't see exception messages and stack traces | Decided |
+| D-037 | A multi-factor sign-in is recognized from the token's `amr` claim; Keycloak asks `platform-admins` members for a one-time code. No `acr_values` step-up | Decided |
+| D-039 | The first SuperAdministrator and initial roles come from backend configuration; everyone else starts with no roles | Decided |
 | **P-006** | **Token handling in the browser:** BFF with cookies (Recommended · Cleanest) or browser-only front-end with PKCE and tokens in memory (Fastest) | **Open: ask the user before building auth** |
 | **P-007** | **Where the front-end code lives:** separate repository (Recommended · Cleanest) or `src/web/` in this repository (Fastest) | **Open: ask the user first** |
 
@@ -72,7 +75,8 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - **Audience:** access tokens include `aud = observability-api`. The API rejects tokens without it.
 - **Calling the API:** `Authorization: Bearer <access token>`. Tokens are short-lived (about 5 minutes), so refresh them silently.
 - **Sign-out:** use the OIDC end-session endpoint (`end_session_endpoint` from discovery) with `id_token_hint` and a registered `post_logout_redirect_uri`, and drop all tokens.
-- **MFA and step-up:** admin permissions require an MFA-authenticated token. If the API returns **`403` with `code = "mfa-required"`**, start a new sign-in that requests a higher authentication level (`acr_values`; the exact value is finalized at CP-03), then retry.
+- **MFA (D-037):** the 🔐 permissions (`sources.manage`, `users.manage`, `users.manage-privileged`, `settings.security.manage`) need a token from a multi-factor sign-in. Keycloak asks every member of the `platform-admins` group for a one-time code (TOTP) at sign-in and records it in the token's `amr` claim; `GET /me` returns it as **`mfaAuthenticated`**. Reading needs no MFA. If the API answers **`403` with `code = "mfa-required"`**, the token came from a sign-in without a second factor: say "This action needs a sign-in with your authenticator app" and offer **Sign in again** (an authorization request with `prompt=login`), then retry. If it happens again, the account has no second factor set up: an administrator must add it to `platform-admins` in Keycloak. There is no `acr_values` step-up.
+- **New people:** anyone who signs in is registered by the platform **without roles** (D-039): `GET /me` works and returns `roles: []`, `permissions: []`. Show a "you don't have access yet; ask an administrator" page.
 - **Disabled accounts:** `403` with `code = "account-disabled"`. Show a dedicated "your access has been disabled" page and sign the user out.
 - **Token safety, if P-006 goes browser-only:** keep tokens **in memory only** (never in `localStorage` or `sessionStorage`), use a strict CSP, never log tokens, and never put tokens in URLs. With a BFF, the BFF holds the tokens server-side, and the browser gets an HttpOnly, Secure, SameSite cookie plus CSRF protection.
 - **What the UI must not do:** manage users through the Keycloak Admin API. User, role and source management goes through the platform's own admin endpoints, which also write the audit trail.
@@ -81,7 +85,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 
 | Topic | Convention |
 |---|---|
-| Base URL | `http://localhost:8080/api/v1` locally (the server has answered on `:8080` since CP-01; the first `/api/v1` endpoints arrive at CP-03) |
+| Base URL | `http://localhost:8080/api/v1` locally (`/me` and source administration since CP-03) |
 | JSON | camelCase properties; `null` fields may be omitted |
 | Enums | PascalCase strings (`"Critical"`, `"Reviewed"`); query values are case-insensitive |
 | Time | ISO-8601 UTC (`2026-12-19T10:15:30.123Z`). **Show local time with the time zone visible.** Periods are half-open `[from, to)` |
@@ -100,9 +104,9 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 |---|---|---|
 | `validation-failed` | 400 | Show `errors[field]` next to the matching inputs |
 | `bad-request` | 400 | Generic "the request was invalid" with `detail` |
-| `unauthorized` | 401 | Token missing or expired: refresh, or send to sign-in |
+| `unauthorized` | 401 | Token missing, expired or invalid (the response has `WWW-Authenticate: Bearer`, without details): refresh, or send to sign-in |
 | `forbidden` | 403 | Hide or disable the action; explain that permission is missing |
-| `mfa-required` | 403 | Step-up sign-in (§5) |
+| `mfa-required` | 403 | Offer "Sign in again" with the second factor (§5) |
 | `account-disabled` | 403 | Access-disabled page, then sign out |
 | `not-found` | 404 | "Not found or you don't have access" |
 | `conflict` | 409 | The request clashes with existing data (for example, a source name already in use): show `detail` |
@@ -117,20 +121,20 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - Build navigation and actions from `GET /me` → `permissions`: hide what the user can never use, disable with a tooltip what is temporarily unavailable.
 - `events.read-exception-details` missing: event details come **without** `exception.message` and `exception.stackTrace`. Show "Exception details hidden: requires permission".
 - `incidents.change-status` missing: show status and history read-only.
-- Admin screens need their `*.read` permission to view and `*.manage` to act. Expect `mfa-required` on admin actions.
+- Admin screens need their `*.read` permission to view and `*.manage` to act. Expect `mfa-required` on admin actions; when `/me` says `mfaAuthenticated: false`, show the actions with a hint that they need a sign-in with the second factor.
 - **Never** treat hidden UI as security. The backend checks every request.
 
 ## 8. Screens (spec P1) → endpoints
 
 | Screen | Endpoints (planned) | Permission | Checkpoint |
 |---|---|---|---|
-| Sign-in, profile, sign-out | OIDC + `GET /me` | any signed-in user | CP-03 |
+| Sign-in, profile, sign-out | OIDC + `GET /me` | any signed-in user | CP-03 ✅ |
 | **Overview** | `GET /metrics/summary` | `metrics.read` | CP-07 |
 | **Events** list | `GET /events` | `events.read` | CP-05 |
 | **Event details** | `GET /events/{id}` | `events.read` (+ details permission) | CP-05 |
 | **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 |
 | **Incident details** | `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history`, `POST /incidents/{id}/status-changes` | `incidents.read` / `incidents.read-history` / `incidents.change-status` | CP-06 |
-| Admin: **Sources** | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST …/disable` `…/enable` `…/revoke`, `POST …/keys`, `POST …/keys/{keyId}/revoke` | `sources.read` / `sources.manage` | CP-03 |
+| Admin: **Sources** | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable` `…/enable` `…/revoke`, `POST /admin/sources/{id}/keys`, `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its `keyId`) | `sources.read` / `sources.manage` | CP-03 ✅ |
 | Admin: **Users** | `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable` `…/enable` | `users.read` / `users.manage` (`users.manage-privileged` for admin roles) | CP-08 |
 | Admin: **Audit** | `GET /audit` | `audit.read` | CP-08 |
 | Admin: **Security activity** | `GET /security/activity` | `security-events.read` | CP-08 |
@@ -170,6 +174,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - A new API key is shown **once** in the response to `POST …/keys`. Display it with a copy button and a clear "you won't see it again" warning, and never store it.
 - Disabling, revoking and role changes are sensitive. Use confirmation dialogs; the backend audits them.
 - Only a SuperAdministrator may grant or remove Administrator or SuperAdministrator. Nobody can change their own roles. The last SuperAdministrator can't be removed (the API returns `409`).
+- **Sources (real since CP-03):** the list is ordered by name (ignoring case) and can be filtered with `?status=Active|Disabled|Revoked` and paged. `activeKeyCount` counts keys that are neither revoked nor expired. Disable and enable are reversible; **revoke is permanent** and revokes every key of the source (confirm with the source name). Every action returns the updated source details. A key's `status` is `Active`, `Expired` or `Revoked`; an expiry (`expiresAt`) is optional and must be in the future. Revoking a key or disabling a source takes effect on the source's next request.
 - **Source names** are 1 to 100 characters: ASCII letters and digits, space, `.`, `_` and `-`, starting with a letter or digit (surrounding spaces are trimmed and inner runs of spaces collapsed). They are **unique ignoring case**: `Orders API` and `orders api` can't both exist (a duplicate returns `409`). Descriptions are up to 500 characters, key labels up to 100. A source has at most 10 usable keys at a time.
 
 ## 10. Payload sketches (planned, used for mocks)
@@ -219,8 +224,23 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
   "topFailingEndpoints": [ { "endpoint": "POST /api/orders", "errorCount": 61 } ],
   "requestDuration": { "p95Ms": 812.5, "sampleSize": 10342 } }
 
-// POST /api/v1/admin/sources/{id}/keys  (shown once)
-{ "keyId": "k7Q2…", "apiKey": "obs_k7Q2…_…", "label": "orders-api prod", "expiresAt": null }
+// GET /api/v1/admin/sources?status=Active&page=1&pageSize=50   (real since CP-03)
+{ "items": [ { "id": "0193…", "name": "Orders API", "description": "Takes and tracks orders.", "status": "Active",
+               "createdAt": "…", "activeKeyCount": 1, "lastUsedAt": "…" } ],   // lastUsedAt: latest use of any key, or null
+  "page": 1, "pageSize": 50, "totalCount": 1, "totalPages": 1 }
+
+// GET /api/v1/admin/sources/{id}; also the response of POST /admin/sources (201, Location header),
+// of …/disable, …/enable, …/revoke and of POST …/keys/{id}/revoke (200)
+{ "id": "0193…", "name": "Orders API", "description": "Takes and tracks orders.", "status": "Active",
+  "createdAt": "…", "createdByUserId": "0193…", "statusChangedAt": null, "statusChangedByUserId": null,
+  "keys": [ { "id": "0193…", "keyId": "kQ7x2mP9aB3cD4eF", "label": "CI", "status": "Active",
+              "createdAt": "…", "expiresAt": null, "revokedAt": null, "lastUsedAt": null } ] }   // newest key first
+
+// POST /api/v1/admin/sources            body: { "name": "Orders API", "description": "optional" }
+// POST /api/v1/admin/sources/{id}/keys  body (optional): { "label": "orders-api prod", "expiresAt": null }
+// → 201, the only time the full key is shown:
+{ "id": "0193…", "keyId": "kQ7x2mP9aB3cD4eF", "apiKey": "obs_kQ7x2mP9aB3cD4eF_…", "label": "orders-api prod",
+  "createdAt": "…", "expiresAt": null }
 
 // ProblemDetails
 { "type": "urn:observability:problem:validation-failed", "code": "validation-failed",
@@ -249,13 +269,16 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 
 - **Since CP-02 the database setup changed** (the API now connects with a least-privilege role). If your stack was created before CP-02, run `setup-dev.ps1` again (it adds the new password to `.env`), then recreate the volume once: `docker compose -f properties/docker/compose.yaml down -v`, then `up -d --build --wait`. This deletes local dev data, which is only test data. Symptom of an old volume: the `api` container never becomes healthy.
 
+- **Since CP-03 the dev realm changed** (one-time codes for admins, fixed user IDs that the backend gives roles to). Keycloak only imports a realm that doesn't exist yet, so recreate the volume once more after updating to CP-03 (`down -v`, then `up -d --build --wait`). Symptom of an old realm: you can sign in, but `GET /api/v1/me` returns no roles and admins are never asked for a code.
+
 | Service | URL |
 |---|---|
 | API | `http://localhost:8080` (health at `/health/ready`) |
 | OpenAPI document / UI (Development) | `http://localhost:8080/openapi/v1.json` / `http://localhost:8080/scalar` |
 | Keycloak | `http://localhost:8081` (realm `observability`) |
 
-- **Dev test users** (dev realm only, never valid anywhere else): `e2e-operator`, `e2e-auditor`, `e2e-admin`, `e2e-superadmin`. Their passwords are in `properties/docker/keycloak/realm-observability.dev.json`. Platform roles for them are seeded by the backend's development seeding (CP-03); roles live in the platform, not in Keycloak.
+- **Dev test users** (dev realm only, never valid anywhere else): `e2e-operator` (Operator), `e2e-auditor` (Auditor), `e2e-admin` (Administrator), `e2e-superadmin` (SuperAdministrator) and `e2e-admin-nootp` (Administrator without a second factor, to see `mfa-required`). Their passwords are in `properties/docker/keycloak/realm-observability.dev.json`. Their platform roles come from the backend's development settings (`appsettings.Development.json`, `Bootstrap`) on first sign-in; roles live in the platform, not in Keycloak.
+- **One-time codes for the dev admins:** `e2e-admin` and `e2e-superadmin` are in `platform-admins`, so Keycloak asks for a TOTP code. Add them to an authenticator app as a manual key (TOTP, SHA-1, 6 digits, 30 s): `e2e-admin` → `IUZEKQLENVUW4VDPORYFGZLDOJSXIMRQGI3HQ`, `e2e-superadmin` → `IUZEKU3VOBSXEVDPORYFGZLDOJSXIMRQGI3HQ` (dev realm only).
 - **CORS:** the API allows `http://localhost:5173` and `http://localhost:3000` in development (config `Cors:AllowedOrigins`).
 - **Ports:** host ports are set in `properties/docker/.env` (`API_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`). On some Windows PCs the OS reserves port ranges, so binding fails with "forbidden by its access permissions" (backend issue IS-007). On the main dev PC, **5173 is currently reserved**, so run the dev server on **3000**, which is also registered in Keycloak and CORS. If you need another origin, ask in §14.
 - **Test data:** from CP-04 on, create a source and key through the admin API and post events to `/api/v1/ingest/events`, or use the backend's seed script (Step 5).
@@ -276,6 +299,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-01 | Error table: added the generic `conflict` code (409), which was defined but missing from the table. A unit test now keeps this table in sync with the API's error codes. |
 | 2026-12-19 | CP-01 | CP-01 reached: the local stack (§11), health endpoints, the OpenAPI document (Development) and the Keycloak realm are real and tested; the issuer is verified as `http://localhost:8081/realms/observability`. Note on reserved ports added to §11. No endpoint contract changed. |
 | 2026-12-19 | CP-02 | Domain model and database exist; still no business endpoint. Data rules now fixed and tested, added to §9: endpoints are normalized templates, attribute values are always strings, `�` may replace characters that can't be stored, source-name rules (unique ignoring case). §11: the local database must be recreated once (`down -v`) after updating to CP-02. `/health/ready` now also returns `503` while the database schema isn't up to date. |
+| 2026-12-19 | CP-03 | **First real endpoints:** `GET /me` and source administration (§8, §10 sketches now real). MFA is recognized from `amr` (D-037), with **no `acr_values` step-up**: on `mfa-required`, offer a new sign-in (§5). New people get no roles (§5). The key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke` with the key's `id` (not its public `keyId`). `401` answers carry `WWW-Authenticate: Bearer`. Auditors don't get exception details (D-036). Dev users: `e2e-admin-nootp` added; TOTP keys for the dev admins in §11. **Recreate the local volume once** so Keycloak imports the new realm (§11). |
 
 ## 14. Open requests (front-end → backend)
 

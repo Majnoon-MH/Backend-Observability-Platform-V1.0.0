@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 3, Identity, access control and source identity (⬜ next, after the user's go-ahead) |
-| **Branch** | `step/03-identity-access` (create it from `main`) |
-| **Last checkpoint** | CP-02 (2026-12-19, tag `cp-02`, local only) |
-| **Next action** | Ask the user the open questions of SESSION-LOG session 3, including P-002, which Step 3 needs. Then start Step 3 from the top of its task list. Docker must be running for the integration, functional and E2E tiers. |
-| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432. On a PC whose Compose volume predates CP-02, recreate it once (README step 5). |
+| **Step** | 4, Event collection (ingestion) (⬜ next) |
+| **Branch** | `step/04-ingestion` (create it from `main`) |
+| **Last checkpoint** | CP-03 (2026-12-19, tag `cp-03`, local only) |
+| **Next action** | Start Step 4 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG session 4): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers. |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432. On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
 
 ---
 
@@ -27,7 +27,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 0 | Foundations: decisions, docs, project memory | All (planning) | S | ✅ | CP-00 |
 | 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ✅ | CP-01 |
 | 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ✅ | CP-02 |
-| 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ⬜ | CP-03 |
+| 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ✅ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ⬜ | CP-05 |
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ⬜ | CP-06 |
@@ -138,27 +138,28 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 
 ## Step 3: Identity, access control and source identity
 
-**Branch:** `step/03-identity-access` · **Spec:** F7, S1, S2, S3, S5, S10, §5, Workflow D (sources) · **Acceptance:** AC-17, AC-18, AC-19 · **Pending decision:** P-002
+**Branch:** `step/03-identity-access` · **Spec:** F7, S1, S2, S3, S5, S10, §5, Workflow D (sources) · **Acceptance:** AC-17, AC-18, AC-19 · **Decision:** P-002 → D-036
 
 **Tasks**
-- [ ] JWT bearer authentication against Keycloak (issuer, audience, JWKS, lifetime, small clock skew), including the Docker issuer/back-channel setup (`KC_HOSTNAME` + metadata address)
-- [ ] Test kit: local test JWT issuer (RSA) that can mint any `sub`, `acr`/`amr` or expiry for functional tests
-- [ ] Keycloak realm: OTP required for the admin users and groups, `acr` level mapping for step-up; development seeding of platform roles for the dev test users
-- [ ] User provisioning on first valid request, with no roles (deny by default); disabled users blocked on every request; SuperAdministrator bootstrap from configuration (audited)
-- [ ] Permission policies for every endpoint, a fallback policy that denies everything else, an MFA requirement (`acr`/`amr`) for 🔐 permissions, and a source-scope helper used by all queries and commands
-- [ ] `GET /api/v1/me`: profile, roles, effective permissions, source scope
-- [ ] API-key authentication scheme: `obs_<keyId>_<secret>` format, generation, SHA-256 hash, constant-time check, identical `401` for unknown/revoked/expired/disabled, throttled `last_used_at`
-- [ ] Source administration: register, list, get, disable, enable, revoke; create key (shown once) and revoke key; every action audited
-- [ ] Security events: authentication failures, access denied, MFA required, aggregated per minute before they are written
-- [ ] Safe error responses (no internals); `404` for out-of-scope records
+- [x] JWT bearer authentication against Keycloak (issuer, audience, JWKS, lifetime, small clock skew), including the Docker issuer/back-channel setup (`KC_HOSTNAME` + metadata address) (D-041)
+- [x] Test kit: local test JWT issuer (RSA) that can mint any `sub`, `acr`/`amr` or expiry for functional tests (`TestTokenIssuer`, `TestPersonas`, `CapturedLogs`)
+- [x] Keycloak realm: OTP required for the `platform-admins` group, `amr` recorded by the realm's flows (replaces `acr` step-up, D-037); dev users' platform roles from `Bootstrap` settings (D-039)
+- [x] User provisioning on first valid request, with no roles (deny by default); disabled users blocked on every request; SuperAdministrator bootstrap from configuration (audited)
+- [x] Permission policies for every endpoint, a fallback policy that denies everything else (D-038), an MFA requirement for 🔐 permissions, and the source-scope rule `SignedInUser.CanAccessSource` (the SQL scope filter comes with the first scoped query, Step 5)
+- [x] `GET /api/v1/me`: profile, roles, effective permissions, source scope, `mfaAuthenticated`
+- [x] API-key authentication scheme: `obs_<keyId>_<secret>` format, generation, SHA-256 hash, constant-time check, identical `401` for malformed/unknown/revoked/expired keys and disabled/revoked sources, throttled `last_used_at` (D-040)
+- [x] Source administration: register, list, get, disable, enable, revoke; create key (shown once) and revoke key; every action audited
+- [x] Security events: authentication failures, access denied, MFA required, aggregated per minute before they are written (D-040)
+- [x] Safe error responses (no internals, fixed reasons); `404` for unknown records
 
 **Tests:** unit (catalog, MFA evaluation, key format and hash, scope rules) · functional (**authorization matrix** for every endpoint × role, the "no unprotected endpoint" test, disabled user, revoked or disabled source, IDOR, audit entries) · E2E (real Keycloak sign-in for each role; an admin without MFA is refused privileged actions).
 
-**Checkpoint CP-03**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-03**: ✅ reached
+- Date: 2026-12-19 · Tag: `cp-03` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 890/890 · integration 101/101 · functional 165/165 (including the 81-case authorization matrix and the "no unprotected endpoint" tests) · e2e 23/23 (production image + Keycloak: sign-in per role, TOTP for `platform-admins`, `mfa-required`, `forbidden`, `401` without a token and with a tampered one) · smoke 3/3 against a fresh Compose stack. The realm and sign-in E2E classes also pass against the Compose stack (19/19), which proves its issuer and back-channel settings with real tokens.
+- Coverage: overall line 99.90% / branch 98.65% (gates 85/80) · critical Domain 100.00% / 99.65% · Identity and access 100.00% / 96.75% · Audit writer 99.48% / 97.62% (gates 95/90). What is left uncovered is defensive: a principal without an identity, a route without pattern text, a missing `CurrentUser` service, the flush timer ending without cancellation, and a branch the compiler generates for a collection spread.
+- Exit criteria checked: every endpoint declares exactly one policy and is in the authorization matrix; an endpoint without a policy is refused while unknown routes keep `404`/`405`; tokens, API keys and secrets never appear in any table or log line (canaries); a revoked key is refused on its next request; a disabled account is refused even with an MFA token; an administrator without a second factor can read but not manage; two simultaneous first sign-ins store one person; a failed security-record write is kept and retried.
+- Notes: The user asked for all remaining steps without questions; D-036 to D-041 were decided by Claude with the Recommended options (P-002 resolved by D-036). IS-016 to IS-020 were logged (IS-020: another project's test run saturated the shared Docker VM; the affected runs were repeated with the API image built once). Contract change before first use: the key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke`. A Compose volume from before CP-03 must be recreated once so Keycloak imports the new realm (README step 5); this PC's was, after checking that it held no platform data.
 
 ---
 
@@ -174,6 +175,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [ ] Endpoint normalization and fingerprint computed at ingestion
 - [ ] Idempotent bulk persistence: `unnest` insert sorted by `eventId` with `ON CONFLICT DO NOTHING`; duplicates inside a batch; source identity taken only from the credential; transaction retry on `40P01`/`40001`
 - [ ] Per-source rate limiting (`429` + `Retry-After`)
+- [ ] OpenAPI: `Bearer` and `ApiKey` security schemes, with each operation's scheme and permission in the document (so Scalar and generated clients know how to call it)
 
 **Tests:** unit (every validator branch, property-based sanitizer tests with canaries, normalization) · integration (bulk insert, duplicates including concurrent retries, a 500-event batch) · functional (mixed batch, 500 vs 501 events, `413`, `401` for unknown/disabled/revoked keys, `429`, a source field in the payload is ignored, **secrets never stored or returned**) · E2E (Workflow A).
 
@@ -193,6 +195,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [ ] `GET /api/v1/events`: `from`/`to` (default last 24 h, max 30 days), `severity` (multiple values), `endpoint`, `errorCategory` (multiple), `sourceId` (multiple, inside scope), `correlationId`; sort `newest` (default) or `longest`; `page`/`pageSize` (50 default, 200 max, depth cap); `totalCount`; the effective period echoed back
 - [ ] Filter validation as ProblemDetails with per-field errors (never misleading results)
 - [ ] `GET /api/v1/events/{id}`: exception details only with `events.read-exception-details`; `404` outside scope
+- [ ] Source-scope query filter (all sources or the explicit list, from `SignedInUser`) shared by every event, incident and metrics query (moved from Step 3, which shipped the rule itself)
 - [ ] Seed script for a realistic dataset; indexes verified with `EXPLAIN`, with results noted in ARCHITECTURE §6
 
 **Tests:** unit (filter parsing and validation branches) · integration (filter correctness, ordering, paging, scope) · functional (every filter and combinations, invalid values, permission-gated details, IDOR) · E2E (Workflow B, events part).

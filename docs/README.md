@@ -51,6 +51,6 @@ Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), the rest of `
    powershell -File properties/scripts/smoke.ps1 -Up      # local stack (API :8080, Keycloak :8081) + smoke tests
    ```
 4. `properties/docker/.env` is per PC and never committed. If setup warns that Windows has reserved a host port (IS-007), set a free port there (for example `POSTGRES_PORT=15432`) and re-run `setup-dev.ps1` so the user-secrets follow. Re-running it also adds keys that newer versions of `.env.example` introduced.
-5. **Existing PC with an older Compose volume** (from before Step 2): the database init script changed, so recreate the volume once: `docker compose -f properties/docker/compose.yaml down -v`, then `up -d --build --wait` ([OPERATIONS.md §1.3](OPERATIONS.md#13-development-database-docker-compose)).
+5. **Existing PC with an older Compose volume** (from before CP-03): the database init script (Step 2) and the Keycloak dev realm (Step 3) changed, and both are applied only to a new volume, so recreate it once: `docker compose -f properties/docker/compose.yaml down -v`, then `up -d --build --wait` ([OPERATIONS.md §1.3](OPERATIONS.md#13-development-database-docker-compose)). This deletes local dev data only.
 6. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
 7. Continue with "Resume in 5 steps" above.

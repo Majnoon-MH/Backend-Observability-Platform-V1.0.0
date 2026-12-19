@@ -1,6 +1,6 @@
 # Operations
 
-How to run the platform's backend. **Started in Step 2 with the database section.** Step 10 completes it: deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an administrator, run smoke tests ([ROADMAP](ROADMAP.md#step-10-release-readiness-mvp-acceptance)).
+How to run the platform's backend. **Started in Step 2 with the database section; Step 3 added authentication and the first administrator.** Step 10 completes it: deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an administrator, run smoke tests ([ROADMAP](ROADMAP.md#step-10-release-readiness-mvp-acceptance)).
 
 ## 1. Database
 
@@ -44,4 +44,42 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
   docker compose -f properties/docker/compose.yaml up -d --build --wait
   ```
 - Symptom of an old volume: the API container doesn't become healthy, and its log shows `role "observability_app" does not exist`.
+- The same goes for the **Keycloak dev realm**: Keycloak imports `realm-observability.dev.json` only while the realm doesn't exist. After the realm file changes (Step 3 added the MFA flows, the `platform-admins` group and fixed user IDs), recreate the volume as above, or delete the `observability` realm in the Keycloak admin console and restart Keycloak. Symptom of an old realm: people can sign in, but `GET /api/v1/me` shows no roles and admins are never asked for a one-time code.
 - `dotnet run --project src/ObservabilityPlatform.Api` on the host uses the same database through user-secrets (`ConnectionStrings:Platform` and `ConnectionStrings:PlatformMigrations`, set by `setup-dev.ps1`).
+
+## 2. Authentication and the first administrator
+
+### 2.1 People's tokens (D-001, D-041)
+
+| Setting | Value |
+|---|---|
+| `Authentication__Authority` | Required. The realm URL exactly as it appears in the tokens' `iss`, e.g. `https://id.example.com/realms/observability`. |
+| `Authentication__MetadataAddress` | Optional. Where the API reads the OIDC metadata and signing keys when that differs from the authority, e.g. an internal address: `http://keycloak:8080/realms/observability/.well-known/openid-configuration`. |
+| `Authentication__RequireHttpsMetadata` | `true` by default: the authority and metadata address must then be `https`. Set `false` only when the metadata is read over a trusted private network (Docker Compose, the E2E stack). |
+| `Authentication__Audience` | `observability-api` (default). Keycloak adds it to tokens through the realm's audience mapper. |
+| `Authentication__ClockSkew` | `00:00:30` (default and maximum). |
+| `Authentication__Mfa__AcceptedAmrValues__0..n` | Which `amr` values prove a second factor (default `otp`, `mfa`, `hwk`). |
+| `Authentication__Mfa__AcceptedAcrValues__0..n` | Optional `acr` values that also count as a second factor (default none). |
+
+- The API starts only with valid settings (missing authority, an `http` authority while HTTPS is required, clock skew over 30 s, or no MFA value at all stop it with a clear message).
+- **Keycloak realm, production:** start from `properties/docker/keycloak/realm-observability.dev.json` but **remove the dev users and the `observability-e2e` client**, set real redirect URIs and web origins on `observability-web`, and keep the `browser with mfa` flow, the `mfa-required` role on the `platform-admins` group, and the `amr` mappers (D-037). Put every administrator in `platform-admins`. Leave `otpPolicyCodeReusable` at `false` (the dev realm allows reuse only so the E2E tests can sign in twice within 30 seconds).
+- **Docker Compose:** tokens carry the browser-facing issuer `http://localhost:<KEYCLOAK_PORT>/realms/observability`, and the API reads the keys over the Compose network (`MetadataAddress`); Keycloak's `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` makes the metadata it serves on `keycloak:8080` point back to that address. `dotnet run` on the host uses the user-secret `Authentication:Authority` that `setup-dev.ps1` sets from `KEYCLOAK_PORT`.
+
+### 2.2 The first SuperAdministrator and initial roles (D-039)
+
+| Setting | Value |
+|---|---|
+| `Bootstrap__SuperAdministratorSubject` | The `sub` of the person who becomes SuperAdministrator when they sign in, **only while no active SuperAdministrator exists**. In Keycloak, the user's ID. |
+| `Bootstrap__Users__<n>__Subject`, `__Roles__<m>`, `__AllSources`, `__SourceIds__<m>` | Optional initial roles and source scope, applied when that person signs in for the first time. Later changes go through user administration (Step 8). |
+
+1. Create the person in Keycloak, add them to `platform-admins`, and let them set up OTP.
+2. Set `Bootstrap__SuperAdministratorSubject` to their user ID and restart the API.
+3. They sign in; the grant is audited as `bootstrap.super_administrator_applied`. The setting can stay: it does nothing while an active SuperAdministrator exists, and it restores access if every SuperAdministrator is ever disabled.
+
+- People not listed get no roles: they can sign in and call `GET /api/v1/me`, nothing else.
+- Development (`appsettings.Development.json`) and the E2E stack give the dev realm's users their roles (`e2e-operator` Operator, `e2e-auditor` Auditor, `e2e-admin` and `e2e-admin-nootp` Administrator, `e2e-superadmin` SuperAdministrator).
+
+### 2.3 Security records and key usage (D-040)
+
+- Refused requests are written to `audit_log` by a background service every 10 seconds, one row per minute and group with `occurrence_count`, and everything left at shutdown. A crash can lose the counts of the last minute or so; the audit of changes is not affected.
+- Warning `111` ("Writing security audit rows or key usage failed") means the database refused the write; the data stays in memory and the next run retries.

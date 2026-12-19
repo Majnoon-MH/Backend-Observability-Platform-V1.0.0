@@ -1,0 +1,44 @@
+using Microsoft.Extensions.Options;
+using ObservabilityPlatform.Application.Administration.Sources;
+using ObservabilityPlatform.Application.Identity;
+using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Application.Security;
+
+namespace ObservabilityPlatform.Api.Hosting;
+
+/// <summary>Registers the use cases. Handlers are plain classes (no mediator, D-020); the collectors are singletons.</summary>
+internal static class ApplicationServices
+{
+    public static IServiceCollection AddPlatformApplication(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddOptions<BootstrapOptions>()
+            .Bind(configuration.GetSection(BootstrapOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<BootstrapOptions>, BootstrapOptionsValidator>();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<BootstrapOptions>>().Value);
+
+        services.AddSingleton<ApiKeyUsageTracker>();
+        services.AddSingleton<SecurityEventAggregator>();
+        services.AddScoped<SourceAuthenticator>();
+        services.AddScoped<SignInHandler>();
+
+        services.AddScoped<ListSourcesHandler>();
+        services.AddScoped<GetSourceHandler>();
+        services.AddScoped<RegisterSourceHandler>();
+        services.AddScoped<ChangeSourceStatusHandler>();
+        services.AddScoped<CreateSourceKeyHandler>();
+        services.AddScoped<RevokeSourceKeyHandler>();
+        return services;
+    }
+}
+
+/// <summary>Fails startup on a broken <c>Bootstrap</c> section instead of failing at someone's first sign-in.</summary>
+public sealed class BootstrapOptionsValidator : IValidateOptions<BootstrapOptions>
+{
+    public ValidateOptionsResult Validate(string? name, BootstrapOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var failures = options.Validate();
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+}

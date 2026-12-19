@@ -1,4 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
+using ObservabilityPlatform.Infrastructure.Audit;
 using ObservabilityPlatform.Testing.Database;
+using ObservabilityPlatform.Testing.Identity;
 
 namespace ObservabilityPlatform.FunctionalTests.Support;
 
@@ -19,7 +22,17 @@ public sealed class ApiFixture(PostgresServerFixture server) : IAsyncLifetime
     public FunctionalApiFactory Factory =>
         _factory ?? throw new InvalidOperationException("The factory is created in InitializeAsync.");
 
+    /// <summary>The class's own database, for arranging data and checking what the API stored.</summary>
+    public TestDatabase Database =>
+        _database ?? throw new InvalidOperationException("The database is created in InitializeAsync.");
+
     public HttpClient CreateClient() => Factory.CreateClient();
+
+    public HttpClient CreateClientFor(TestPersona persona, bool mfa = false) => Factory.CreateClientFor(persona, mfa);
+
+    /// <summary>Writes the security events and key usage collected in memory, as the background service would.</summary>
+    public Task FlushSecurityRecordsAsync() =>
+        Factory.Services.GetRequiredService<BackgroundAuditFlusher>().FlushAsync(includeCurrentMinute: true, TestContext.Current.CancellationToken);
 
     public async ValueTask InitializeAsync()
     {

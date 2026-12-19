@@ -29,6 +29,7 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 - Covers pure code only. Ports are replaced with small hand-written fakes; NSubstitute is used only when a fake would be heavier than the test.
 - **Property-based tests** (D-031): `PropertyCheck.ForAll(seed, generate, property)` checks a property against 1,000 inputs from a `System.Random` with a fixed seed, and a failure names the seed, run and input. Each test has its own seed (search the code for `seed:` before picking one). In place since Step 2: endpoint normalization (idempotent, IDs never survive), stack-frame normalization (idempotent, line numbers and paths never change the fingerprint), storable text (never NUL or a lone surrogate, length kept) and surrogate-safe cuts. Planned: the sanitizer ("output never contains any canary secret", Step 4).
 - **Model checks without a database:** the EF model has no change missing from the migrations (`HasPendingModelChanges`), and every table, column, key, index and check constraint follows the naming convention (ARCHITECTURE §6.2).
+- **Identity and access (Step 3):** API-key format, generation and parsing; the authenticator's refusal reasons and constant-time check; key-usage throttling; sign-in (provisioning, bootstrap grants, profile refresh, conflicts); the security-event aggregator (grouping per minute, overflow cap, restore after a failed write); the source handlers and their audit entries; the access decision order (disabled → permission → MFA), the fallback requirement, token-failure reasons, settings validation and the result-to-problem mapping.
 - **Architecture tests** enforce the dependency rule (ARCHITECTURE §4) at three levels: project files (a forbidden `ProjectReference` fails before any code uses it), compiled assembly references, and type-level dependencies (ArchUnitNET). They also check that Domain and Contracts reference no packages, that concrete classes are sealed, and that no banned package (D-020) is referenced directly or transitively.
 
 **Integration**
@@ -42,24 +43,27 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
   - *Append-only:* `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` and `incident_status_changes` are refused for the application role (`42501`) and stopped by the trigger for the owner.
   - *Concurrency:* a status change on a stale copy fails with `DbUpdateConcurrencyException` and stores no history row.
   - *Startup:* migrate-on-startup as the owner (and no owner session stays open), failure with only the application role, readiness healthy as the application role, unhealthy with a pending migration or a missing database.
+- In place since Step 3 (`IntegrationTests/Identity`, `/Administration`, `/Audit`): users load with their roles and grants; the super-administrator lookup ignores disabled people; **two first sign-ins of the same person at once store one user** (the loser reloads the winner's row); the unit of work turns unique keys into `conflict` and stale writes into `concurrency-conflict`; the source list (order ignoring case, status filter, paging, usable-key count, last use) and details; the credential lookup; the batched last-use writer (one statement, never moves a time backwards); the background flusher (one row per group and minute, a failed write keeps everything for the next run, the hosted service's timer, its warning and its final flush).
 - Still to come: `ON CONFLICT` paths; **concurrent ingestion of the same fingerprint producing exact counts without deadlocks** (Step 4); percentile and top-N correctness on known datasets (empty, one sample, ties; Step 7).
 
 **Functional**
 - `WebApplicationFactory<Program>` with the real middleware pipeline, real authentication handlers and a real database, connected as the application role (`ConnectionStrings:Platform`), like production. Only the token issuer is swapped for a local test issuer (RSA key) that can mint tokens with any `sub`, `acr` or `amr`, or an expired lifetime.
-- **Authorization matrix:** every endpoint × {anonymous, source key, Operator, Auditor, Administrator, SuperAdministrator, disabled user, MFA-less admin} has an expected outcome, checked in data-driven tests.
-- **No unprotected endpoint:** a test enumerates every mapped endpoint and fails if one has no permission policy and isn't on the explicit anonymous allowlist (`/health/*`, `/openapi/*` in Development).
+- **Authorization matrix** (`AuthorizationMatrixTests`): every endpoint × {anonymous, newcomer without roles, Operator, Auditor, Administrator and SuperAdministrator each with and without MFA, disabled administrator} is derived from the permission catalog and checked: `401`, `403 forbidden`, `403 mfa-required`, `403 account-disabled`, or the endpoint's own answer. Source keys on people's endpoints are covered by `TokenValidationTests.AnApiKey_IsNeverAcceptedForPeople`.
+- **No unprotected endpoint** (`AccessPolicyTests`): a test enumerates every mapped endpoint and fails if one has no declared policy and isn't on the explicit anonymous allowlist (`/health/*`, `/openapi/*`, `/scalar`), or is missing from the matrix. An endpoint without a policy is refused, and unknown routes still answer `404`/`405`.
+- **Tokens and keys:** every kind of rejected token gets the same `401` with a plain `Bearer` challenge and a fixed reason in the security record; every API-key refusal gets the same `401` with an `ApiKey` challenge; a revoked key is refused on the next request.
 - **IDOR:** reading or changing records of another source scope returns `404` and never leaks data.
 - **Audit completeness:** every sensitive action in ARCHITECTURE §9.6 produces exactly the expected audit entry.
-- **Secret-leak canaries:** events carrying known fake secrets are ingested; then API responses, database rows, audit rows and captured logs are asserted to contain none of them.
+- **Secret-leak canaries:** since Step 3, created API keys and tokens never appear in any database row (`StoredRecords.RowsContainingAsync` scans every table) or captured log line. From Step 4, events carrying known fake secrets are ingested; then API responses, database rows, audit rows and captured logs are asserted to contain none of them.
 
 **E2E**
 - A Testcontainers network runs PostgreSQL (set up by the same init script as Docker Compose, so its roles and grants are tested too), Keycloak (realm imported from `properties/docker/keycloak/`) and the API image **built from the real Dockerfile**, which migrates as the owner and serves as the application role.
-- Real OIDC sign-ins for test users of each role. Admins sign in with a TOTP code generated from the test realm's known OTP secret (Otp.NET).
+- Real OIDC sign-ins (direct grant with the `observability-e2e` client) for test users of each role, once per run (`E2EEnvironment.AccessTokenAsync`). Members of `platform-admins` add a TOTP code computed from the dev realm's known OTP secret (`Support/Totp.cs`, RFC 6238). The API container gets the dev users' roles through `Bootstrap__*` variables, and Keycloak's hostname is its network address, so tokens carry the issuer the API trusts.
+- The realm locks a user for a minute after two failed sign-ins within a second: a test that fails a sign-in on purpose uses its own user, once.
 - Scenarios are spec workflows: **A** (report events), **B** (investigate), **C** (review incident), **D** (manage access, including revocation taking effect), **E** (trends to drill-down).
 - Can target an external stack with `E2E_BASE_URL` (plus credential variables) instead of starting containers.
 
 **Smoke**
-- Five or fewer checks, under 30 seconds, safe to run in production: `/health/live` and `/health/ready` are 200; a protected endpoint without a token returns 401; ingesting one event with the smoke source key is accepted; that event can be read back by the smoke user.
+- Five or fewer checks, under 30 seconds, safe to run in production: `/health/live` and `/health/ready` are 200; a protected endpoint without a token returns 401 with a `Bearer` challenge (in place since Step 3); ingesting one event with the smoke source key is accepted; that event can be read back by the smoke user.
 - Configured with `SMOKE_BASE_URL`, `SMOKE_INGEST_KEY`, and smoke-user credentials. It uses environment `smoke`, so the data is easy to filter out.
 
 ## 3. Coverage policy
@@ -79,8 +83,8 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
 | 1 | `Domain`: status machine, fingerprint, endpoint normalization, value objects | `ObservabilityPlatform.Domain.*` |
 | 2 | Ingestion: batch and event validation, sanitization and redaction, idempotent bulk writer, incident upsert | `ObservabilityPlatform.Application.Ingestion.*`, `ObservabilityPlatform.Infrastructure.Ingestion.*` |
 | 3 | Incidents: status-change handling, since-review tracking | `ObservabilityPlatform.Application.Incidents.*`, `ObservabilityPlatform.Infrastructure.Incidents.*` |
-| 4 | Identity and access: permission catalog, policies, MFA requirement, source scope, user status, API-key generation and verification, privilege rules | `ObservabilityPlatform.Application.Identity.*`, `ObservabilityPlatform.Infrastructure.Identity.*`, `ObservabilityPlatform.Api.Identity.*` |
-| 5 | Audit writer | `ObservabilityPlatform.Application.Audit.*`, `ObservabilityPlatform.Infrastructure.Audit.*` |
+| 4 | Identity and access: permission catalog, policies, MFA requirement, source scope, user status, API-key generation and verification, source administration, privilege rules | `ObservabilityPlatform.Application.Identity.*`, `ObservabilityPlatform.Application.Administration.Sources.*`, `ObservabilityPlatform.Infrastructure.Identity.*`, `ObservabilityPlatform.Api.Identity.*`, `ObservabilityPlatform.Api.Security.*` |
+| 5 | Audit writer, security-event aggregation and its background writer | `ObservabilityPlatform.Application.Audit.*`, `ObservabilityPlatform.Application.Security.*`, `ObservabilityPlatform.Infrastructure.Audit.*` |
 
 A module with no code yet is reported as `n/a` and passes; its gate applies as soon as matching classes exist.
 
@@ -94,8 +98,8 @@ A module with no code yet is reported as `n/a` and passes; its gate applies as s
 |---|---|---|
 | Unit | n/a (permission logic tested directly) | key format and hash tested directly |
 | Integration | n/a | n/a |
-| Functional | Local test issuer (RSA) mints JWTs; users and roles are seeded in the database | Real API keys created through the admin API or seeded |
-| E2E | Real Keycloak sign-in; admins use TOTP | Real keys created through the admin API |
+| Functional | Local test issuer (RSA, `TestTokenIssuer`) mints JWTs for `TestPersonas`; their roles come from `Bootstrap:Users` settings, like production | Real API keys created through the admin API |
+| E2E | Real Keycloak sign-in; `platform-admins` members add TOTP | Real keys created through the admin API |
 | Smoke | Real sign-in of a dedicated smoke user | Dedicated smoke source key |
 
 Test credentials exist only in the test realm and test settings. They are never valid anywhere else and are clearly named (`e2e-operator`, …).
@@ -116,7 +120,7 @@ powershell -File properties/scripts/smoke.ps1 -Up     # start Docker Compose, wa
 
 - **E2E** builds the API image from `properties/docker/Dockerfile` (tag `observability-platform-api:e2e`, kept between runs so Docker's layer cache keeps rebuilds fast), then starts PostgreSQL, the API and Keycloak one after another (IS-004). Set `E2E_API_IMAGE` to reuse a prebuilt image (CI does this), or `E2E_BASE_URL` (+ `E2E_KEYCLOAK_URL`) to test an already running stack.
 - **Smoke** tests are skipped unless `SMOKE_BASE_URL` is set; `smoke.ps1` sets it.
-- **Test kit** (`tests/ObservabilityPlatform.Testing`): `PostgresServerFixture` (assembly fixture: one container, migrated template database), `DatabaseFixture` (class fixture: a cloned database per test class), `CreateEmptyDatabaseAsync` (for migration tests), `PlatformApiFactory` (the real API in process, environment `Testing`, settings passed with `UseSetting`).
+- **Test kit** (`tests/ObservabilityPlatform.Testing`): `PostgresServerFixture` (assembly fixture: one container, migrated template database), `DatabaseFixture` (class fixture: a cloned database per test class), `CreateEmptyDatabaseAsync` (for migration tests), `PlatformApiFactory` (the real API in process, environment `Testing`, settings passed with `UseSetting`, `CreateClientFor(persona, mfa)`, captured logs in `Logs`), `TestTokenIssuer` and `TestPersonas` (tokens and the people they belong to), `CapturedLogs` (every log line with its values, for leak checks).
 
 Reports are written to `artifacts/` (git-ignored). Checkpoint blocks in ROADMAP.md record the numbers.
 
@@ -146,9 +150,9 @@ Each acceptance outcome must be proven by at least one passing test before CP-10
 | AC-14 | Summary identifies the leading endpoints by error count | 7 | | ⬜ |
 | AC-15 | Summary presents p95 request duration | 7 | | ⬜ |
 | AC-16 | The selected time period is clear | 7 | | ⬜ |
-| AC-17 | Unauthenticated users can't access protected information | 3 | | ⬜ |
-| AC-18 | Users can't act outside their permissions | 3, 8 | | ⬜ |
-| AC-19 | Approved sources are identifiable and their access can be revoked | 3 | | ⬜ |
-| AC-20 | Sensitive credentials aren't exposed in event details or audit history | 4, 8 | | ⬜ |
-| AC-21 | Changes to access and incident status are recorded | 6, 8 | | ⬜ |
+| AC-17 | Unauthenticated users can't access protected information | 3 | Functional: `AuthorizationMatrixTests.Caller_GetsExactlyTheAccessTheCatalogGives` (anonymous), `TokenValidationTests.RejectedToken_Gets401_WithAPlainBearerChallenge_AndIsRecordedWithAFixedReason`, `AccessPolicyTests.EveryEndpoint_NamesOneKnownPolicy_OrIsAnAllowlistedPublicEndpoint`, `ApiKeyAuthenticationTests.EveryRefusal_GetsTheSame401_AndApiKeyChallenge` · E2E: `SignedInAccessTests.WithoutAToken_TheApiChallengesForOne`, `SignedInAccessTests.ATamperedToken_IsRefused` · Smoke: `AProtectedEndpoint_WithoutCredentials_Returns401WithABearerChallenge` | ✅ |
+| AC-18 | Users can't act outside their permissions | 3, 8 | Functional: `AuthorizationMatrixTests.Caller_GetsExactlyTheAccessTheCatalogGives` (every endpoint × caller), `MeTests.DisabledAccount_IsRefused_EvenWithAValidMfaToken` · E2E: `SignedInAccessTests.AnOperator_IsForbiddenFromAdministration`, `SignedInAccessTests.AnAdministratorWithoutASecondFactor_ReadsSources_ButIsAskedForMfaToChangeThem` · Step 8 adds user administration and the privilege rules | 🟨 |
+| AC-19 | Approved sources are identifiable and their access can be revoked | 3 | Functional: `ApiKeyAuthenticationTests.AValidKey_AuthenticatesAsItsSource`, `ApiKeyAuthenticationTests.ARevokedKey_IsRefusedFromTheNextRequestOn`, `SourceAdministrationTests.StatusChanges_FollowTheLifecycle_RevokingEveryKey_AndAreAudited` · E2E: `SignedInAccessTests.AnAdministratorWithASecondFactor_RegistersASource_AndCreatesAKeyThatIsShownOnce` | ✅ |
+| AC-20 | Sensitive credentials aren't exposed in event details or audit history | 4, 8 | Step 3 part: `SecurityRecordTests.KeysSecretsAndTokens_AreNeverStoredOrLogged`, `SourceAdministrationTests.CreateKey_ShowsTheKeyOnce_StoresOnlyItsHash_AndAuditsItWithoutTheSecret` | 🟨 |
+| AC-21 | Changes to access and incident status are recorded | 6, 8 | Step 3 part: `SourceAdministrationTests` (every source and key change audited), `MeTests.FirstSignIn_ProvisionsAPersonWithoutRoles_AndAuditsIt`, `MeTests.ConfiguredSuperAdministrator_IsGrantedOnFirstSignIn_WhenNoneIsActive_AndItIsAudited` | 🟨 |
 | AC-22 | A documented data-retention policy exists | 9 | | ⬜ |

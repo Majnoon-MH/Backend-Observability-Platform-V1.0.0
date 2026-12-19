@@ -315,8 +315,8 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | Incidents | `GET /incidents/{id}/history` | `incidents.read-history` | 6 |
 | Incidents | `POST /incidents/{id}/status-changes` | `incidents.change-status` | 6 |
 | Metrics | `GET /metrics/summary` | `metrics.read` | 7 |
-| Sources | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable`, `/enable`, `/revoke` | `sources.read` / `sources.manage` + MFA | 3 |
-| Source keys | `POST /admin/sources/{id}/keys` (secret returned once), `POST /admin/sources/{id}/keys/{keyId}/revoke` | `sources.manage` + MFA | 3 |
+| Sources | `GET/POST /admin/sources` (list: `status`, `page`, `pageSize`), `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable`, `/enable`, `/revoke` | `sources.read` / `sources.manage` + MFA | 3 |
+| Source keys | `POST /admin/sources/{id}/keys` (secret returned once), `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its public `keyId`) | `sources.manage` + MFA | 3 |
 | Users | `GET /admin/users`, `GET /admin/users/{id}`, `PUT /admin/users/{id}/roles`, `PUT /admin/users/{id}/source-access`, `POST /admin/users/{id}/disable`, `/enable` | `users.read` / `users.manage` (+ `users.manage-privileged` for admin roles) + MFA | 8 |
 | Audit | `GET /audit` (filters: category, action, actor, target, period) | `audit.read` | 8 |
 | Security | `GET /security/activity` (failed authentications, denials, repeated-failure aggregation) | `security-events.read` | 8 |
@@ -334,9 +334,10 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 ## 9. Security architecture
 
 ### 9.1 Authentication
-- **People (D-001):** JWT bearer validation against the Keycloak realm checks issuer, audience (`observability-api`), signature (JWKS) and lifetime (clock skew of 30 s or less). Access tokens are short-lived (5 min, set in Keycloak). On the first valid request, a `platform_users` row is provisioned **without roles**, so access is denied by default. Disabled users get `403 account-disabled` on every request, even with a valid token. Sign-out is the OIDC end-session flow at Keycloak, combined with the short token lifetime.
-- **Sources (D-012):** `Authorization: ApiKey obs_<keyId>_<secret>`. The key is looked up by `keyId`, then `SHA-256(secret)` is compared in constant time. Revoked, expired, disabled and unknown keys all return the **same** `401` (no enumeration). `last_used_at` is updated at most once a minute.
-- **Bootstrap:** the first SuperAdministrator is identified by `Bootstrap:SuperAdministratorSubject` (issuer + subject) in configuration and is audited when applied.
+- **People (D-001, D-041):** JWT bearer validation against the Keycloak realm checks issuer (`Authentication:Authority`), audience (`observability-api`), signature (JWKS, read from the authority or from an internal `MetadataAddress`) and lifetime (clock skew of 30 s or less). Access tokens are short-lived (5 min, set in Keycloak). On the first valid request, a `platform_users` row is provisioned **without roles**, so access is denied by default; profile changes and the last-seen time are saved at most once a minute. A token without a subject, or a rejected token, gets `401 unauthorized` with a plain `WWW-Authenticate: Bearer`. Disabled users get `403 account-disabled` on every request, even with a valid token. Sign-out is the OIDC end-session flow at Keycloak, combined with the short token lifetime.
+- **Sources (D-012):** `Authorization: ApiKey obs_<keyId>_<secret>` (key ID: 16 letters or digits; secret: 43 base64url characters, 256 bits). The key is looked up by `keyId` on every request (no cache, so a revocation applies at once), then `SHA-256(secret)` is compared in constant time. Malformed, unknown, wrong-secret, revoked and expired keys and disabled or revoked sources all return the **same** `401` with `WWW-Authenticate: ApiKey` (no enumeration); only the security record says which. `last_used_at` is written at most once a minute per key (D-040).
+- **Two schemes, never interchangeable:** there is no default scheme. People's policies authenticate only `Bearer`, and the source policy only `ApiKey`, so an API key on `/me` is `401` and a person's token on ingestion is `401`.
+- **Bootstrap (D-039):** the first SuperAdministrator is the subject in `Bootstrap:SuperAdministratorSubject` (the API trusts one issuer), granted on sign-in only while no active SuperAdministrator exists and audited as `bootstrap.super_administrator_applied`. `Bootstrap:Users` gives listed subjects their initial roles and source scope when they are first provisioned.
 
 ### 9.2 Permission catalog (D-013)
 
@@ -344,7 +345,7 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 |---|:-:|:-:|:-:|:-:|:-:|
 | `events.ingest` | | | | | ✓ |
 | `events.read` | ✓ | ✓ | | ✓ | |
-| `events.read-exception-details` | ✓ | (P-002) | | ✓ | |
+| `events.read-exception-details` | ✓ | (D-036) | | ✓ | |
 | `incidents.read` | ✓ | ✓ | | ✓ | |
 | `incidents.read-history` | ✓ | ✓ | | ✓ | |
 | `incidents.change-status` | ✓ | | | ✓ | |
@@ -359,7 +360,9 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | `settings.security.manage` 🔐 | | | | ✓ | |
 
 - Roles are additive. A person who both administers and investigates holds both roles, which keeps least privilege intact (S2).
-- 🔐 marks permissions that also need an **MFA-authenticated token**: the `acr` or `amr` claim must meet the configured requirement (S3). Keycloak also requires OTP for members of the admin groups, so the check happens in two places.
+- 🔐 marks permissions that also need an **MFA-authenticated token** (S3, D-037): the token's `amr` contains one of `Authentication:Mfa:AcceptedAmrValues` (default `otp`, `mfa`, `hwk`), or its `acr` is one of `AcceptedAcrValues` (default none). Keycloak requires OTP from every member of the `platform-admins` group and records it in `amr`, so the check happens in two places. Without it, the answer is `403 mfa-required`.
+- **Order of checks:** a disabled account (`403 account-disabled`), then a missing permission (`403 forbidden`), then a missing second factor (`403 mfa-required`). Each refusal is a security record (§9.6).
+- **Deny by default (D-038):** every endpoint declares its policy (`RequirePermission`, `RequireSignedInUser`, `RequireSourceApiKey` or `AllowAnonymous`). The fallback policy refuses any endpoint that doesn't, while requests that match no route still get `404`/`405`. A functional test fails if an endpoint has no policy or is missing from the authorization matrix.
 - **Privilege rules (Step 8):** only a SuperAdministrator can grant or revoke `Administrator` or `SuperAdministrator`. Nobody can change their own roles. The last active SuperAdministrator can't be removed or disabled.
 
 ### 9.3 Record-level access (S2, rule 8)
@@ -389,7 +392,8 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 
 ### 9.6 Audit and security events (F8, S9)
 - **Audited actions** (`audit_log.action`): `incident.status_changed`, `source.registered`, `source.disabled`, `source.enabled`, `source.revoked`, `source.key_created`, `source.key_revoked`, `user.provisioned`, `user.roles_changed`, `user.source_access_changed`, `user.disabled`, `user.enabled`, `bootstrap.super_administrator_applied`, `security.authentication_failed`, `security.access_denied`, `security.mfa_required`.
-- Security failures are **aggregated in memory** per minute and per (actor or key prefix, IP) before they are written, so a flood of bad credentials can't become a flood of database writes.
+- Security failures are **aggregated in memory** per minute and per group (action, actor or presented key ID, target endpoint, reason, client IP) before they are written, so a flood of bad credentials can't become a flood of database writes (D-040). One row per group carries `occurrence_count`, the first time and the first correlation ID. At most 5,000 groups a minute are kept; the rest of that minute go into one anonymous overflow row per action. A hosted service writes finished minutes every 10 s and everything at shutdown, and keeps the data in memory if a write fails.
+- Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`. The target of a denial is the endpoint as `METHOD /route/template`.
 - Audit and security records never contain tokens, API keys, secrets or raw payloads. Tests enforce this.
 - Sign-in failures at the identity provider live in Keycloak's event log (see P-005).
 
