@@ -45,6 +45,12 @@ Every technical and product decision for this project is recorded here, so that 
 | D-027 | Docs-sync enforcement | Versioned git `pre-push` hook + written protocol | Recommended | Claude | Accepted |
 | D-028 | Remote hosting and CI | Local-only for now; GitHub later; CI on GitHub Actions (resolves P-004) | Recommended · Fastest | User (GitHub, later) + Claude (Actions) | Accepted |
 | D-029 | Test runner and coverage collector | Microsoft.Testing.Platform mode of `dotnet test` + coverlet.MTP (replaces VSTest + coverlet.collector, IS-005) | Recommended · Cleanest | Claude | Accepted |
+| D-030 | Database roles and least privilege | Owner role for migrations, `observability_app` for the API; grants in the migrations; idempotent script in production | Recommended · Cleanest | Claude | Accepted |
+| D-031 | Property-based tests | Seeded `System.Random` generators and a small `PropertyCheck` helper, no extra library | Recommended · Fastest | Claude | Accepted |
+| D-032 | Event attribute values | Flat object of strings (`jsonb`); numbers and booleans sent by a source are stored as their text | Recommended · Cleanest | Claude | Accepted |
+| D-033 | Text that PostgreSQL can't store | Free text: U+0000 and lone surrogates become U+FFFD; identifiers: validated strictly; cuts never split a surrogate pair | Recommended · Cleanest | Claude | Accepted |
+| D-034 | Schema conventions | One snake_case naming convention; check constraints mirror the domain rules; FKs only for structural links; both history tables append-only | Recommended · Cleanest | Claude | Accepted |
+| D-035 | Endpoint normalization | Lenient: any method word and absolute URLs are requests, everything else is an operation name; reject only unusable values | Recommended | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -163,6 +169,7 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
 - **Decision:** A single `audit_log` table holds three categories: `Incident`, `Administration` and `Security`. Entries are written in the **same transaction** as the change they describe. The database enforces append-only: triggers reject `UPDATE`, `DELETE` and `TRUNCATE`, and the application's database role has only `INSERT, SELECT`. Incident status history is also stored in `incident_status_changes` for the product's history view, because the spec requires audit history to be retained separately from ordinary status displays. Audit and security records never contain secrets or tokens.
 - **Later (optional):** Hash-chaining entries for tamper evidence.
+- **Extended by D-034:** `incident_status_changes` is append-only in the same way, and the triggers fire for every role, the owner included.
 
 ### D-018: Summary metrics computed on demand, cached briefly
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
@@ -193,6 +200,7 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-023: Packaging and local environment
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
 - **Decision:** A multi-stage Dockerfile builds a non-root image on the chiseled ASP.NET runtime. `properties/docker/compose.yaml` runs the API, PostgreSQL and Keycloak (with the realm import) for development and self-hosting. Database migrations run on startup only in Development and Compose; production applies an idempotent SQL script or EF migration bundle.
+- **Refined by D-030 (Step 2):** production uses the idempotent SQL script (`properties/scripts/migrations-script.ps1`), applied as the schema owner.
 - **Rejected for now:** .NET Aspire (more moving parts; Compose is universal and easy for operators).
 
 ### D-024: Time and identifiers
@@ -222,3 +230,36 @@ Every technical and product decision for this project is recorded here, so that 
 - **Decision:** `global.json` switches `dotnet test` to MTP mode (`"test": { "runner": "Microsoft.Testing.Platform" }`). Test projects reference `xunit.v3`, `Shouldly` and `coverlet.MTP` (all in `properties/build/Tests.props`), with no `Microsoft.NET.Test.Sdk`, VSTest adapter or `coverlet.collector`. `properties/scripts/coverage.ps1` passes the coverlet options (included assemblies, EF migrations excluded) on the command line, then ReportGenerator merges the Cobertura files and the script enforces the D-021 gates.
 - **Commands:** `dotnet test --project tests/<Project>`; one test or class with `--filter "FullyQualifiedName~Name"`.
 - **Rejected:** Forcing VSTest back on (`IsTestingPlatformApplication=false`). It would be Fastest today, but it works against the defaults of both xUnit v3 and the .NET 10 SDK and would likely break on later updates.
+
+### D-030: Database roles and least privilege
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended · Cleanest
+- **Decision:** Two roles per platform database. The schema owner (`observability` in Compose) owns every object and only applies migrations: through `ConnectionStrings:PlatformMigrations` on startup (Development, Compose), with pooling off so no owner session stays open, or as the idempotent script in production (`properties/scripts/migrations-script.ps1`). The API connects as `observability_app` (`ConnectionStrings:Platform`) with the table privileges of ARCHITECTURE §6.3, which the migrations grant. Without `PlatformMigrations`, migrations fall back to `Platform`, which only works when that role owns the schema.
+- **Consequences:** The fixed role name `observability_app` must exist before the first migration; the migration fails closed without it, and it uses no `DO` blocks to create it, because creating roles is an operator task (OPERATIONS.md). Each database accepts connections only from its own roles (the Compose init script revokes `CONNECT` from `PUBLIC`). The integration and functional tiers connect as the application role, and a test compares the grants on every table with the matrix.
+- **Rejected:** One role that owns the schema and runs the API (Fastest, but a bug or injection could alter the schema or erase the audit log). Creating the role inside the migration (needs `CREATEROLE` for the migration user and hides an operator decision).
+
+### D-031: Property-based tests with seeded generators
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended · Fastest
+- **Decision:** Properties (normalization is idempotent, line numbers never change a fingerprint, text is always storable, and so on) are checked with `PropertyCheck.ForAll(seed, generate, property)`: 1,000 inputs from a `System.Random` with a fixed seed, so every run is reproducible and a failure names the seed, the run and the input. Every property test has its own seed.
+- **Rejected:** FsCheck or CsCheck (Cleanest shrinking of failing inputs, but another dependency and a learning curve for little gain at this size). Revisit if properties get harder to diagnose.
+
+### D-032: Event attribute values are strings
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended · Cleanest
+- **Decision:** `events.attributes` is a `jsonb` object of string values (at most 32 keys, ARCHITECTURE §9.5). At ingestion (Step 4), JSON strings are kept; numbers and booleans are accepted and stored as their JSON text (`42`, `true`); `null`, arrays and objects are rejected for that attribute. Responses always return strings.
+- **Why:** One value type keeps search, display and sanitization simple, and avoids type drift between sources sending `"42"` and `42` for the same key.
+
+### D-033: Text that PostgreSQL can't store
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended · Cleanest
+- **Context:** PostgreSQL rejects U+0000 in `text` and `jsonb`, and Npgsql refuses strings with lone UTF-16 surrogates. One such character in one event would fail the whole batch's transaction.
+- **Decision:** The domain makes free text *storable* when it is created (`TextRules.ToStorable`): U+0000 and lone surrogates become U+FFFD and the length stays the same. This covers event messages and attribute values, exception type, message, stack trace and location, operation names, status-change notes, profile text from tokens and audit text. Identifying values (event ID, correlation ID, environment, source name, OIDC issuer and subject, key labels and source descriptions for control characters) keep their strict validation. Every cut to a maximum length (`TextRules.Cut`/`Truncate`) keeps surrogate pairs whole.
+- **Rejected:** Rejecting such events (loses real failure data for one stray character) and stripping the characters (changes lengths and hides that something was replaced).
+
+### D-034: Schema conventions
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended · Cleanest
+- **Decision:** One EF Core convention names everything in snake_case with a kind prefix (`pk_`, `fk_`, `ix_`, `ux_`, `ck_`). Every domain rule that fits in one row is repeated as a check constraint, and every enum has a `BETWEEN` check, so data written outside the application is still valid. Foreign keys are `RESTRICT` and exist only for structural links; `*_by_user_id` columns have none, because history and audit must keep who acted, with the name at the time. `incident_status_changes` is append-only like `audit_log` (extends D-017). `/health/ready` fails while a migration is pending. Details: ARCHITECTURE §6.
+- **Rejected:** Foreign keys from history to users (would block ever removing or merging users, and history already copies the display name).
+
+### D-035: Lenient endpoint normalization
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 2) · **Labels:** Recommended
+- **Context:** The first design accepted only known HTTP methods. Real sources send request lines (`GET /x HTTP/1.1`), absolute URLs, extension methods (`PROPFIND`) and non-HTTP operation names.
+- **Decision:** A path or absolute `http(s)` URL, optionally after one word of letters (the method), is a request and becomes `METHOD /path/template`; anything else is an operation name with whitespace collapsed (a URL-like name loses its query and fragment). Only unusable values are rejected: empty, more than 2,048 characters, control characters, or more than 300 characters after normalization. Rules: ARCHITECTURE §7.3.
+- **Rejected:** Rejecting unknown methods (Cleanest data, but it drops real events at ingestion over a label).

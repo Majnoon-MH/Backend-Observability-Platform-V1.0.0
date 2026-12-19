@@ -98,6 +98,22 @@ The checkpoint block records the **tag** (`cp-NN`); `git rev-parse cp-NN` gives 
 - **Security:** every endpoint declares a permission policy or is on the explicit anonymous allowlist. Never log tokens, keys, secrets or raw payloads. Never return internal exception details.
 - **Naming:** `PascalCase` for types and members, `_camelCase` for private fields, the `Async` suffix on async methods (Minimal API lambdas are exempt), and test names `Subject_Scenario_ExpectedOutcome`.
 - **Style:** `.editorconfig` (Step 1) is the authority; `dotnet format` must leave no diff.
+- **Text from outside** goes through `TextRules.ToStorable` (free text) or strict validation (identifiers), and cuts use `TextRules.Cut`/`Truncate`, never `[..n]` on external text (D-033).
+- **Line endings:** files are LF (`.gitattributes`). Tools that write CRLF on Windows (EF Core migration generation, Python in text mode) leave CRLF in the working tree until the next checkout; normalize before running anything that reads the files directly, such as the Compose init script mounted into Linux (IS-010).
+
+### 8.1 Database changes (EF Core migrations)
+
+1. Change the domain and its `IEntityTypeConfiguration`. Names come from the naming convention (ARCHITECTURE §6.2); give every new rule a check constraint where it fits in one row.
+2. Add the migration (the design-time factory needs no database):
+
+   ```powershell
+   dotnet tool run dotnet-ef migrations add <Name> --project src/ObservabilityPlatform.Infrastructure --startup-project src/ObservabilityPlatform.Infrastructure --output-dir Persistence/Migrations
+   ```
+
+   To remove the last migration before it was ever applied, delete its two files and restore `PlatformDbContextModelSnapshot.cs` from git: `migrations remove` wants a database connection.
+3. Hand-write what EF Core can't express **inside the migration**, with matching `Down` steps: grants for `observability_app` on every new table (ARCHITECTURE §6.3, and the matrix in `ApplicationRoleTests`), triggers and functions. Never edit a migration that has been merged to `main`; add a new one.
+4. Strip the UTF-8 BOM and CRLF that the generator writes (`.editorconfig`: `charset = utf-8`, LF). Migrations are generated code for analyzers (`generated_code = true`) and excluded from coverage.
+5. Update the tests that pin the schema: the privilege matrix, the check-constraint cases, round trips for new properties. `Model_HasNoChangesMissingFromTheMigrations` fails if the model changed without a migration.
 
 ## 9. Package policy
 

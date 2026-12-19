@@ -23,8 +23,9 @@ This folder is the project's **memory**. Everything needed to continue on anothe
 | [infra-issues.md](infra-issues.md) | **Every** bug and infra/environment problem | Found, status changed or fixed |
 | [SESSION-LOG.md](SESSION-LOG.md) | Journal of work sessions (newest first) | End of every session |
 | [hand-off.md](hand-off.md) | Brief for the front-end agent (contract, auth, conventions, screens) | Every API contract change (its §13 change log); review §14 requests at session start |
+| [OPERATIONS.md](OPERATIONS.md) | Running the backend: database roles and migrations so far (completed in Step 10) | Anything an operator must do changes |
 
-Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.md` and `api/openapi.json` (Step 10).
+Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), the rest of `OPERATIONS.md` and `api/openapi.json` (Step 10).
 
 ## New PC setup
 
@@ -49,6 +50,7 @@ Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.m
    powershell -File properties/scripts/test.ps1 -Tier all # integration/functional/E2E need Docker running
    powershell -File properties/scripts/smoke.ps1 -Up      # local stack (API :8080, Keycloak :8081) + smoke tests
    ```
-4. `properties/docker/.env` is per PC and never committed. If setup warns that Windows has reserved a host port (IS-007), set a free port there (for example `POSTGRES_PORT=15432`) and re-run `setup-dev.ps1` so the user-secret follows.
-5. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
-6. Continue with "Resume in 5 steps" above.
+4. `properties/docker/.env` is per PC and never committed. If setup warns that Windows has reserved a host port (IS-007), set a free port there (for example `POSTGRES_PORT=15432`) and re-run `setup-dev.ps1` so the user-secrets follow. Re-running it also adds keys that newer versions of `.env.example` introduced.
+5. **Existing PC with an older Compose volume** (from before Step 2): the database init script changed, so recreate the volume once: `docker compose -f properties/docker/compose.yaml down -v`, then `up -d --build --wait` ([OPERATIONS.md §1.3](OPERATIONS.md#13-development-database-docker-compose)).
+6. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
+7. Continue with "Resume in 5 steps" above.
