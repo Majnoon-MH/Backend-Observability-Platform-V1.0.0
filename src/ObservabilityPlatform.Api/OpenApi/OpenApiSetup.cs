@@ -30,8 +30,9 @@ internal static class OpenApiSetup
             return app;
         }
 
-        app.MapOpenApi();
-        app.MapScalarApiReference();
+        // The documentation is public when enabled (Development by default); everything else needs a policy.
+        app.MapOpenApi().AllowAnonymous();
+        app.MapScalarApiReference().AllowAnonymous();
         return app;
     }
 }

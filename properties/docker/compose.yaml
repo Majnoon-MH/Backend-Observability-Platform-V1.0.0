@@ -41,6 +41,9 @@ services:
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
       # Tokens are issued for the browser-facing address: issuer http://localhost:8081/realms/observability.
       KC_HOSTNAME: http://localhost:${KEYCLOAK_PORT:-8081}
+      # Requests that arrive at http://keycloak:8080 (the API's discovery and key downloads) get back-channel URLs on
+      # that address, while the issuer stays the browser-facing one.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_HEALTH_ENABLED: "true"
       # Keeps Keycloak small on low-memory Docker VMs (IS-004).
       JAVA_OPTS_KC_HEAP: -Xms64m -Xmx512m
@@ -70,6 +73,11 @@ services:
       ConnectionStrings__Platform: Host=postgres;Port=5432;Database=observability;Username=observability_app;Password=${PLATFORM_APP_DB_PASSWORD}
       ConnectionStrings__PlatformMigrations: Host=postgres;Port=5432;Database=observability;Username=observability;Password=${PLATFORM_DB_PASSWORD}
       Database__ApplyMigrationsOnStartup: "true"
+      # People's tokens: the issuer is the browser-facing Keycloak address, but the API reads the signing keys over
+      # the Compose network. Plain HTTP is for this local stack only (docs/OPERATIONS.md, "Authentication").
+      Authentication__Authority: http://localhost:${KEYCLOAK_PORT:-8081}/realms/observability
+      Authentication__MetadataAddress: http://keycloak:8080/realms/observability/.well-known/openid-configuration
+      Authentication__RequireHttpsMetadata: "false"
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
     depends_on:

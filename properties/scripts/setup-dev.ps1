@@ -6,7 +6,8 @@
     2. Restores the local .NET tools (ReportGenerator, dotnet-ef).
     3. Creates properties/docker/.env with random development passwords (kept if it exists).
     4. Stores the API's connection strings in user-secrets, so `dotnet run` on the host reaches the Compose database:
-       the application role for the API and the schema owner for migrations (D-030).
+       the application role for the API and the schema owner for migrations (D-030). Also stores the Keycloak
+       authority for this PC's KEYCLOAK_PORT, so tokens from the Compose Keycloak are accepted.
 #>
 param(
     [switch]$SkipUserSecrets
@@ -39,6 +40,8 @@ else {
     $owner = $template -f $envValues['POSTGRES_PORT'], 'observability', $envValues['PLATFORM_DB_PASSWORD']
     Invoke-Native dotnet @('user-secrets', 'set', 'ConnectionStrings:Platform', $application, '--project', $apiProject) -Secrets @($envValues['PLATFORM_APP_DB_PASSWORD'])
     Invoke-Native dotnet @('user-secrets', 'set', 'ConnectionStrings:PlatformMigrations', $owner, '--project', $apiProject) -Secrets @($envValues['PLATFORM_DB_PASSWORD'])
+    $authority = 'http://localhost:{0}/realms/observability' -f $envValues['KEYCLOAK_PORT']
+    Invoke-Native dotnet @('user-secrets', 'set', 'Authentication:Authority', $authority, '--project', $apiProject)
 }
 
 & docker info --format '{{.ServerVersion}}' *> $null

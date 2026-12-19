@@ -27,7 +27,9 @@
   "refreshTokenMaxReuse": 0,
   "eventsEnabled": true,
   "eventsExpiration": 604800,
-  "eventsListeners": ["jboss-logging"],
+  "eventsListeners": [
+    "jboss-logging"
+  ],
   "adminEventsEnabled": true,
   "adminEventsDetailsEnabled": false,
   "clients": [
@@ -44,8 +46,14 @@
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false,
       "frontchannelLogout": true,
-      "redirectUris": ["http://localhost:5173/*", "http://localhost:3000/*"],
-      "webOrigins": ["http://localhost:5173", "http://localhost:3000"],
+      "redirectUris": [
+        "http://localhost:5173/*",
+        "http://localhost:3000/*"
+      ],
+      "webOrigins": [
+        "http://localhost:5173",
+        "http://localhost:3000"
+      ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:3000/*"
@@ -60,6 +68,17 @@
             "included.custom.audience": "observability-api",
             "access.token.claim": "true",
             "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "amr: authentication methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
             "introspection.token.claim": "true"
           }
         }
@@ -89,46 +108,318 @@
             "id.token.claim": "false",
             "introspection.token.claim": "true"
           }
+        },
+        {
+          "name": "amr: authentication methods",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-amr-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
         }
       ]
     }
   ],
   "users": [
     {
+      "id": "6a0e7f2c-0001-4c6b-9d1e-000000000001",
       "username": "e2e-operator",
       "enabled": true,
       "email": "e2e-operator@observability.test",
       "emailVerified": true,
       "firstName": "E2E",
       "lastName": "Operator",
-      "credentials": [{ "type": "password", "value": "Dev-Operator-2026!", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-Operator-2026!",
+          "temporary": false
+        }
+      ]
     },
     {
+      "id": "6a0e7f2c-0002-4c6b-9d1e-000000000002",
       "username": "e2e-auditor",
       "enabled": true,
       "email": "e2e-auditor@observability.test",
       "emailVerified": true,
       "firstName": "E2E",
       "lastName": "Auditor",
-      "credentials": [{ "type": "password", "value": "Dev-Auditor-2026!", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-Auditor-2026!",
+          "temporary": false
+        }
+      ]
     },
     {
+      "id": "6a0e7f2c-0003-4c6b-9d1e-000000000003",
       "username": "e2e-admin",
       "enabled": true,
       "email": "e2e-admin@observability.test",
       "emailVerified": true,
       "firstName": "E2E",
       "lastName": "Administrator",
-      "credentials": [{ "type": "password", "value": "Dev-Admin-2026!", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-Admin-2026!",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "dev authenticator (secret is public)",
+          "secretData": "{\"value\":\"E2EAdminTotpSecret2026x\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ],
+      "groups": [
+        "/platform-admins"
+      ]
     },
     {
+      "id": "6a0e7f2c-0004-4c6b-9d1e-000000000004",
       "username": "e2e-superadmin",
       "enabled": true,
       "email": "e2e-superadmin@observability.test",
       "emailVerified": true,
       "firstName": "E2E",
       "lastName": "SuperAdministrator",
-      "credentials": [{ "type": "password", "value": "Dev-SuperAdmin-2026!", "temporary": false }]
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-SuperAdmin-2026!",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "dev authenticator (secret is public)",
+          "secretData": "{\"value\":\"E2ESuperTotpSecret2026x\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ],
+      "groups": [
+        "/platform-admins"
+      ]
+    },
+    {
+      "id": "6a0e7f2c-0005-4c6b-9d1e-000000000005",
+      "username": "e2e-admin-nootp",
+      "enabled": true,
+      "email": "e2e-admin-nootp@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "Administrator without MFA",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-AdminNoOtp-2026!",
+          "temporary": false
+        }
+      ]
     }
-  ]
+  ],
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyCodeReusable": true,
+  "roles": {
+    "realm": [
+      {
+        "name": "mfa-required",
+        "description": "Members must complete a second factor (OTP) at every sign-in. Granted through the platform-admins group."
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "platform-admins",
+      "path": "/platform-admins",
+      "realmRoles": [
+        "mfa-required"
+      ]
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "browser with mfa",
+      "description": "Browser sign-in; OTP for holders of mfa-required. Records amr pwd/otp.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticatorFlow": true,
+          "flowAlias": "browser with mfa - forms"
+        }
+      ]
+    },
+    {
+      "alias": "browser with mfa - forms",
+      "description": "Password, then OTP when required.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr pwd (browser)"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticatorFlow": true,
+          "flowAlias": "browser with mfa - otp"
+        }
+      ]
+    },
+    {
+      "alias": "browser with mfa - otp",
+      "description": "OTP for holders of mfa-required (set up on first sign-in).",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-user-role",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "role mfa-required (browser)"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr otp (browser)"
+        }
+      ]
+    },
+    {
+      "alias": "direct grant with mfa",
+      "description": "Password grant (tests only); OTP (totp parameter) for holders of mfa-required.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-username",
+          "authenticatorFlow": false
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-password",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr pwd (direct grant)"
+        },
+        {
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false,
+          "authenticatorFlow": true,
+          "flowAlias": "direct grant with mfa - otp"
+        }
+      ]
+    },
+    {
+      "alias": "direct grant with mfa - otp",
+      "description": "OTP for holders of mfa-required.",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticator": "conditional-user-role",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "role mfa-required (direct grant)"
+        },
+        {
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false,
+          "authenticator": "direct-grant-validate-otp",
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr otp (direct grant)"
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "amr pwd (browser)",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "amr otp (browser)",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "amr pwd (direct grant)",
+      "config": {
+        "default.reference.value": "pwd",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "amr otp (direct grant)",
+      "config": {
+        "default.reference.value": "otp",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "role mfa-required (browser)",
+      "config": {
+        "condUserRole": "mfa-required",
+        "negate": "false"
+      }
+    },
+    {
+      "alias": "role mfa-required (direct grant)",
+      "config": {
+        "condUserRole": "mfa-required",
+        "negate": "false"
+      }
+    }
+  ],
+  "browserFlow": "browser with mfa",
+  "directGrantFlow": "direct grant with mfa"
 }

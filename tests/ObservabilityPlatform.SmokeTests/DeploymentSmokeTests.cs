@@ -5,8 +5,7 @@ using System.Text.Json;
 namespace ObservabilityPlatform.SmokeTests;
 
 /// <summary>
-/// Safe to run against production: read-only, no credentials. The "protected endpoint returns 401" check arrives
-/// with authentication (Step 3) and the ingest round trip with ingestion (Step 4).
+/// Safe to run against production: read-only, no credentials. The ingest round trip arrives with ingestion (Step 4).
 /// </summary>
 public sealed class DeploymentSmokeTests
 {
@@ -20,6 +19,19 @@ public sealed class DeploymentSmokeTests
 
         live.StatusCode.ShouldBe(HttpStatusCode.OK);
         ready.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task AProtectedEndpoint_WithoutCredentials_Returns401WithABearerChallenge()
+    {
+        using var client = SmokeTarget.CreateClient();
+
+        using var response = await client.GetAsync(new Uri("/api/v1/me", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        response.Headers.WwwAuthenticate.ToString().ShouldBe("Bearer");
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        problem.GetProperty("code").GetString().ShouldBe("unauthorized");
     }
 
     [Fact]
