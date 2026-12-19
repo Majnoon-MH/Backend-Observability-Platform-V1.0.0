@@ -1,0 +1,206 @@
+# Decision Log
+
+Every technical and product decision for this project is recorded here, so that work can continue on any PC, by any agent, without re-discussing settled questions.
+
+## How decisions are recorded
+
+- **Labels.** Every option offered to the user carries one or more of these labels (they can be stacked):
+  - **Recommended**: the option we would pick, weighing everything.
+  - **Cleanest**: the best long-term design and the easiest to maintain.
+  - **Fastest**: the quickest to deliver.
+- **Decided by.** `User` means the product owner chose it. `Claude` means the agent decided it as part of the technical design; the user can veto it at any time, which creates a new decision that supersedes the old one.
+- **Status.** `Accepted`, `Proposed` (waiting for the user), or `Superseded by D-xxx`.
+- Decisions are never deleted. A changed decision gets a new ID and the old one is marked `Superseded`.
+
+## Index
+
+| ID | Decision | Chosen option | Labels | By | Status |
+|---|---|---|---|---|---|
+| D-001 | Human sign-in | External OIDC provider, Keycloak as reference IdP | Recommended · Cleanest | User | Accepted |
+| D-002 | Incident lifecycle | Add `New`; status changes are manual only; "occurrences since review" indicator | Recommended · Cleanest · Fastest | User | Accepted |
+| D-003 | Version control & cross-PC sync | Git + remote; branch per step; push at checkpoints | Recommended · Cleanest | User | Accepted (remote URL pending, IS-002) |
+| D-004 | Repository layout | `properties/` holds all non-code assets; `src/`, `tests/`, `docs/` | Recommended · Cleanest | User | Accepted |
+| D-005 | Runtime | .NET 10 LTS, C# 14, SDK pinned in `global.json` | Recommended · Cleanest · Fastest | Claude | Accepted |
+| D-006 | Architecture style | Clean Architecture (4 layers) + feature slices; modular monolith | Recommended · Cleanest | Claude | Accepted |
+| D-007 | API style | ASP.NET Core Minimal APIs, REST/JSON, `/api/v1`, OpenAPI 3.1, RFC 9457 errors | Recommended · Cleanest · Fastest | Claude | Accepted |
+| D-008 | Database | PostgreSQL 18 + EF Core 10 (Npgsql) | Recommended · Cleanest · Fastest | Claude | Accepted |
+| D-009 | Data access | EF Core for aggregates; hand-written SQL for hot paths; CQRS-lite | Recommended · Cleanest | Claude | Accepted |
+| D-010 | Ingestion processing | Synchronous, one DB transaction per batch, no broker in MVP | Recommended · Fastest | Claude | Accepted |
+| D-011 | Idempotency | Required client `eventId`, unique per source | Recommended · Cleanest | Claude | Accepted |
+| D-012 | Source (application) identity | Platform-managed per-source API keys | Recommended · Fastest | Claude | Accepted |
+| D-013 | Authorization model | Roles → permission catalog, deny by default, record-level source scope, MFA for privileged permissions | Recommended · Cleanest | Claude | Accepted |
+| D-014 | Incident identity | (source, environment) + fingerprint of type, location, endpoint | Recommended | Claude | Accepted |
+| D-015 | Concurrency control | Dedicated `status_version`; deterministic lock ordering in ingestion | Recommended · Cleanest | Claude | Accepted |
+| D-016 | Sensitive data | Sanitize before storing; permission-gated exception details | Recommended · Cleanest | Claude | Accepted |
+| D-017 | Audit | Append-only `audit_log`, DB-enforced, same transaction as the change | Recommended · Cleanest | Claude | Accepted |
+| D-018 | Summary metrics | On-demand SQL aggregates + short cache + explicit refresh | Recommended · Fastest | Claude | Accepted |
+| D-019 | Pagination | Offset paging with total count and depth cap | Fastest | Claude | Accepted |
+| D-020 | Library policy | Built-ins first; no commercially-licensed libraries | Recommended · Cleanest | Claude | Accepted |
+| D-021 | Testing strategy | 5 tiers + architecture tests; real PostgreSQL; coverage gates | Recommended · Cleanest | Claude | Accepted |
+| D-022 | Logging & telemetry | Built-in logging (JSON) + OpenTelemetry, optional OTLP export | Recommended · Fastest | Claude | Accepted |
+| D-023 | Packaging & local environment | Docker image + Docker Compose; migration bundle/script in production | Recommended · Fastest | Claude | Accepted |
+| D-024 | Time & identifiers | UTC everywhere, `TimeProvider`, UUIDv7 keys | Recommended · Cleanest | Claude | Accepted |
+| D-025 | Error handling | Result pattern for expected outcomes, ProblemDetails at the edge | Recommended · Cleanest | Claude | Accepted |
+| D-026 | Naming | Root namespace `ObservabilityPlatform`, `.slnx` solution | Cleanest · Fastest | Claude | Accepted |
+| D-027 | Docs-sync enforcement | Versioned git `pre-push` hook + written protocol | Recommended | Claude | Accepted |
+
+## Pending decisions (to ask the user when the step is reached)
+
+| ID | Question | Step | Options (labels) |
+|---|---|---|---|
+| P-001 | Retention periods for events, incidents, audit and security records | 9 | Proposed defaults: events 90 days, incidents 400 days after last seen, audit & security records 7 years (Recommended). Shorter defaults, e.g. 30 days / 180 days / 2 years (Fastest). Make each value configurable either way. |
+| P-002 | Should Auditors see full exception details (stack traces)? | 3 | No, least privilege; an explicit extra permission can grant it (Recommended · Cleanest). Yes for all Auditors (Fastest). |
+| P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
+| P-004 | CI system | When the remote URL is known | Use the remote host's own CI, such as GitHub Actions, GitLab CI or Azure Pipelines (Recommended · Fastest). |
+| P-005 | Show Keycloak sign-in failures inside the platform's security view? | 8 | Keep them in Keycloak's admin console and event log for the MVP (Fastest). Pull them in through the Keycloak Admin API so everything is in one place (Cleanest). |
+| P-006 | Browser token handling for the future front-end | Hand-off / P1 | Backend-for-Frontend with cookies, so tokens never reach browser JavaScript (Recommended · Cleanest). Front-end in the browser using PKCE with tokens kept in memory (Fastest). |
+
+---
+
+## Decisions in detail
+
+### D-001: Human sign-in uses an external OIDC provider (Keycloak)
+- **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest
+- **Context:** S1 and S3 require strong sign-in, MFA for admins, secure sign-out, user disabling and no account enumeration.
+- **Decision:** The API is an OAuth 2.0 resource server that validates JWT access tokens from an OpenID Connect provider. Keycloak is the reference provider for development, tests and self-hosting. It owns passwords, MFA (TOTP), lockout, recovery, sign-out and sign-in event logs. The platform keeps its own user records, keyed by `issuer + subject`, along with roles, permissions, source scope, the disabled flag and the audit trail. Swapping Keycloak for Entra ID or Okta is a configuration change.
+- **Rejected:** Built-in ASP.NET Core Identity (Fastest). It ships as one deployable, but we would have to write and harden every sign-in, MFA and recovery flow ourselves, and it has no SSO.
+- **Consequences:** Keycloak is one more container. Functional tests use a local test token issuer, and E2E tests use a real Keycloak container with a realm import. The front-end uses standard OIDC (see P-006).
+
+### D-002: Incident lifecycle adds `New`; status changes are manual only
+- **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest · Fastest
+- **Context:** The spec defines three statuses (Reviewed, Muted, Reopened), but a brand-new incident has no fitting status.
+- **Decision:** Statuses are `New` (initial), `Reviewed`, `Muted` and `Reopened`. Only authorized people change a status. These are the allowed transitions:
+
+  | From \ To | Reviewed | Muted | Reopened |
+  |---|---|---|---|
+  | New | ✓ | ✓ | — |
+  | Reviewed | — | ✓ | ✓ |
+  | Muted | ✓ | — | ✓ |
+  | Reopened | ✓ | ✓ | — |
+
+  A transition to the current status is rejected, and nothing ever returns to `New`. If a reviewed incident occurs again, its status does not change; instead the incident exposes `lastReviewedAt` and `occurrencesSinceReview`. That counter counts new occurrences whose `occurredAt` is after the latest review, and it resets each time the incident is marked Reviewed.
+- **Rejected:** Automatic reopening. It conflicts with "Reviewed does not mean fixed" and would keep reopening known, accepted errors. It belongs with a future `Resolved` state (P5). Keeping exactly three statuses was also rejected, because "Reopened" on a first occurrence is confusing.
+
+### D-003: Git with a remote, one branch per roadmap step, push at checkpoints
+- **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest
+- **Decision:** `main` holds only checkpoint merges. Each roadmap step uses a `step/NN-name` branch. Every checkpoint is merged with `--no-ff`, tagged `cp-NN`, and pushed. At the end of a session the step branch is also pushed (WIP) so another PC can resume mid-step. Full procedure: [CONVENTIONS.md](CONVENTIONS.md).
+- **Open item:** The remote URL hasn't been provided yet (IS-002).
+
+### D-004: Repository layout
+- **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest
+- **Decision:** The root folders are `properties/` (all non-code assets: `build/` MSBuild props and central package versions, `docker/` compose files and Postgres/Keycloak config, `scripts/`, `testing/` coverage settings and thresholds, `git-hooks/`), `src/` (production projects), `tests/` (test projects) and `docs/` (project memory). The root keeps only files that tools require there: the solution, `global.json`, `.editorconfig`, `.gitignore`, `.gitattributes`, `README.md`, `CLAUDE.md`, and a thin `Directory.Build.props` that imports from `properties/build/`.
+
+### D-005: .NET 10 LTS
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest · Fastest
+- **Decision:** Target `net10.0` with C# 14. `global.json` pins SDK `10.0.405` with `rollForward: latestFeature`, so another PC with a newer 10.0 SDK still builds. .NET 10 is the current LTS release (supported until Nov 2028) and is already installed on this PC.
+- **Rejected:** .NET 11 (STS: shorter support, no gain for this product).
+
+### D-006: Clean Architecture with feature slices (modular monolith)
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** There are four production layers plus a contracts project: `Domain` ← `Application` ← `Infrastructure` and `Api`, with `Contracts` holding the HTTP request and response models. Inside `Application` and `Api`, code is organized by feature (`Ingestion`, `Events`, `Incidents`, `Metrics`, `Administration`, `Audit`, `Identity`), not by technical type. Architecture tests enforce the dependency rule. Everything is deployed as a single service.
+- **Rejected:** Microservices (operational cost with no benefit at this scale, Goal 8). Rejected as well: a single-project vertical-slice app (Fastest, but the boundaries become blurry and are hard to enforce).
+
+### D-007: Minimal APIs, REST/JSON, OpenAPI, ProblemDetails
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest · Fastest
+- **Decision:** ASP.NET Core Minimal API endpoint groups per feature, with typed results. URL versioning (`/api/v1`). JSON in camelCase, enums as strings, timestamps as ISO-8601 UTC. An OpenAPI 3.1 document is generated by `Microsoft.AspNetCore.OpenApi`, with the Scalar UI available in Development only. Errors use RFC 9457 ProblemDetails with stable `type` identifiers. The OpenAPI document is the contract for the front-end agent.
+- **Rejected:** MVC controllers (more ceremony). gRPC (not browser-friendly for the front-end).
+
+### D-008: PostgreSQL 18 + EF Core 10
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest · Fastest
+- **Decision:** PostgreSQL 18 through `Npgsql.EntityFrameworkCore.PostgreSQL`. It's free to self-host, has strong transactional guarantees for incidents and audit, and offers native `percentile_cont` for p95, `jsonb` for contextual attributes, `INSERT … ON CONFLICT` for idempotency, and first-class Testcontainers support.
+- **Rejected:** SQL Server (licensing for self-hosting, weaker upsert ergonomics). Elasticsearch/OpenSearch (it's a log-exploration product, which the spec puts out of scope, and it has weaker transactional guarantees). TimescaleDB (premature optimization, license nuances).
+- **Scaling path:** Time-partition `events` when volume requires it (documented in ARCHITECTURE §12).
+
+### D-009: Data access: EF Core + hand-written SQL for hot paths (CQRS-lite)
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Commands load and save aggregates through EF Core (change tracking, concurrency tokens). Queries project directly to read models (`AsNoTracking`). Hot paths use explicit SQL through Npgsql: bulk ingestion with `INSERT … SELECT FROM unnest(...) ON CONFLICT`, incident upserts, and metric aggregates. Application-layer interfaces (ports) are implemented in Infrastructure. There is no generic repository.
+
+### D-010: Synchronous, transactional ingestion
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
+- **Decision:** A batch request is validated, sanitized and stored in one database transaction (events insert → incident upsert → event-to-incident link). The response is returned only after commit, so `accepted` means durably stored. There is no message broker in the MVP.
+- **Rejected for MVP:** An in-memory queue (it loses accepted events on a crash, which breaks Goal 7). A durable broker (extra infrastructure that only pays off at high scale).
+- **Scaling path:** A durable queue (outbox or broker) between the receive and store steps, once measured throughput requires it.
+
+### D-011: Idempotency through a required client `eventId`
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Every event carries an `eventId` (1–64 chars, `[A-Za-z0-9._:-]`) that is unique per source. The database enforces `UNIQUE (source_id, client_event_id)`, and inserts use `ON CONFLICT DO NOTHING`. A repeated event is reported as `duplicate`. It counts as accepted (nothing needs to be resent) but is never stored twice. Duplicates within one batch are detected before the insert.
+- **Rejected:** Content hashing when the ID is missing. Two genuinely identical events would be merged, and the retry semantics would be unclear.
+
+### D-012: Platform-managed per-source API keys
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
+- **Decision:** An Administrator registers a source and creates one or more API keys for it. Several keys per source allow rotation without downtime. The key format is `obs_<keyId>_<secret>`: a public lookup ID plus a 256-bit random secret. Only a SHA-256 hash of the secret is stored, and it is compared in constant time. The key is shown once at creation. Keys can expire or be revoked individually. A source can be `Active`, `Disabled` (reversible) or `Revoked` (permanent). Requests use the header `Authorization: ApiKey <key>`. The source identity on every event comes from the credential, never from the payload.
+- **Rejected:** OAuth client-credentials through Keycloak (Cleanest for token uniformity). It splits source management between Keycloak and the platform, and Workflow D expects administrators to manage sources in the platform.
+
+### D-013: Authorization: roles → permission catalog, deny by default, record-level scope
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** There are four roles: `Operator`, `Auditor`, `Administrator` and `SuperAdministrator`. Roles are additive, and each maps to a static, versioned permission catalog (matrix in ARCHITECTURE §9.2). Every endpoint requires a named permission policy, and a fallback policy denies anything not explicitly allowed. Each user has a source scope (all sources, or an explicit list). Every query and command filters by that scope, and out-of-scope records return `404` so their existence isn't revealed. Privileged permissions (user, source and security management) also require an MFA-authenticated token (configurable `acr`/`amr` check). New users start with no roles and no source access. The first SuperAdministrator is bootstrapped from configuration.
+
+### D-014: Incident identity
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended
+- **Decision:** An exception event belongs to the incident keyed by `(source_id, environment, fingerprint)`. The fingerprint is `SHA-256(normalized exception type | normalized main location | normalized endpoint)`. The main location is the event's explicit `exception.location` or, failing that, the first stack frame, with line numbers, generic arity, compiler-generated names and addresses stripped. Line numbers are excluded so a redeploy doesn't split incidents. Incident severity is the **highest severity observed** and never automatically decreases. The incident title is derived as `<ExceptionType> at <location> (<endpoint>)`.
+- **Known limitation (spec F4):** Different root causes with identical characteristics are grouped together. Users can always inspect the individual events.
+
+### D-015: Concurrency control
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** (1) Incident status changes use optimistic concurrency through a dedicated `status_version` column; clients send `expectedVersion` and receive `409` on conflict. We don't use PostgreSQL `xmin`, because ingestion updates the counters on the same row and would cause false conflicts. (2) Ingestion inserts events sorted by `eventId` and upserts incidents sorted by key, so concurrent batches always lock in the same order and can't deadlock. (3) The whole ingestion transaction is safe to retry thanks to idempotency, and it is retried on serialization or deadlock errors.
+
+### D-016: Sensitive data is sanitized before it is stored
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** A sanitization pipeline runs before persistence:
+  1. Contextual attributes are restricted: limited count and size, scalar values only, keys matched against a denylist of sensitive names (password, secret, token, authorization, cookie, key, …) with an optional allowlist.
+  2. Pattern detectors redact secrets in free text (messages, exception messages, stack traces, attribute values): JWTs, bearer and basic credentials, private-key blocks, cloud and access-key formats, our own `obs_` API keys, connection-string passwords, Luhn-valid card numbers. Email addresses are masked.
+  3. Each event records how many values were redacted (never what they were).
+  At read time, exception messages and stack traces are returned only to users with `events.read-exception-details`.
+- **Rejected:** Storing raw data and masking it only on display. That violates S4 ("must not be retained").
+
+### D-017: Append-only audit log
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** A single `audit_log` table holds three categories: `Incident`, `Administration` and `Security`. Entries are written in the **same transaction** as the change they describe. The database enforces append-only: triggers reject `UPDATE`, `DELETE` and `TRUNCATE`, and the application's database role has only `INSERT, SELECT`. Incident status history is also stored in `incident_status_changes` for the product's history view, because the spec requires audit history to be retained separately from ordinary status displays. Audit and security records never contain secrets or tokens.
+- **Later (optional):** Hash-chaining entries for tamper evidence.
+
+### D-018: Summary metrics computed on demand, cached briefly
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
+- **Decision:** `GET /api/v1/metrics/summary` runs SQL aggregates: counts by severity, the top 10 endpoints by error count (Error + Critical), and `percentile_cont(0.95)` over request durations plus the sample size. Results are cached with `HybridCache` for a short TTL, keyed by period and source scope. `refresh=true` bypasses the cache. Every response echoes the exact period, `generatedAt`, and whether it came from the cache.
+- **Scaling path:** Hourly rollup tables when uncached latency exceeds the targets.
+
+### D-019: Offset pagination
+- **Status:** Accepted · **By:** Claude · **Labels:** Fastest
+- **Decision:** `page` and `pageSize` (default 50, max 200) plus `totalCount`/`totalPages`, which the spec needs ("total number of matching records"). Paging depth is capped at `page × pageSize ≤ 10,000` to protect the database.
+- **Alternative later:** Keyset (cursor) pagination (Cleanest at scale) if deep paging becomes common.
+
+### D-020: Library policy
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Use framework built-ins first (DI, options, logging, rate limiting, ProblemDetails, OpenAPI, HybridCache, `TimeProvider`).
+  - **Approved:** Npgsql + EF Core, FluentValidation, Scalar.AspNetCore, OpenTelemetry, xUnit v3, Shouldly, NSubstitute, Bogus, Testcontainers, coverlet, ReportGenerator, ArchUnitNET, Otp.NET (tests only), Stryker.NET (tool). Test databases are isolated by cloning a migrated template database, so Respawn isn't needed.
+  - **Banned (license changed to commercial):** MediatR ≥ 13, AutoMapper ≥ 15, FluentAssertions ≥ 8, MassTransit ≥ 9. Use plain handlers, explicit mapping and Shouldly instead.
+  - Package versions are managed centrally in `properties/build/`. NuGet vulnerability auditing is on, and its warnings fail the build.
+
+### D-021: Testing strategy
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Five test tiers (unit, integration, functional, E2E, smoke) plus architecture tests. Tests that touch persistence use real PostgreSQL through Testcontainers, never the EF in-memory provider or SQLite. Coverage gates: overall line ≥ 85% and branch ≥ 80%; critical modules line ≥ 95% and branch ≥ 90%. A script enforces the gates locally and in CI. Mutation testing runs on critical modules in Step 9. Details: [TESTING.md](TESTING.md).
+
+### D-022: Logging and telemetry
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
+- **Decision:** `Microsoft.Extensions.Logging` with the JSON console formatter. OpenTelemetry traces, metrics and logs, with optional OTLP export configured through settings. Correlation follows W3C `traceparent`, plus `X-Correlation-ID` echoed on responses. Log hygiene rule: tokens, API keys and raw event payloads are never logged; tests verify this.
+- **Rejected:** Serilog (extra dependency with no requirement that the built-ins don't meet).
+
+### D-023: Packaging and local environment
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
+- **Decision:** A multi-stage Dockerfile builds a non-root image on the chiseled ASP.NET runtime. `properties/docker/compose.yaml` runs the API, PostgreSQL and Keycloak (with the realm import) for development and self-hosting. Database migrations run on startup only in Development and Compose; production applies an idempotent SQL script or EF migration bundle.
+- **Rejected for now:** .NET Aspire (more moving parts; Compose is universal and easy for operators).
+
+### D-024: Time and identifiers
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Timestamps are stored as `timestamptz` (UTC) and exchanged as ISO-8601 with `Z`. Ranges are half-open `[from, to)`. Code gets the current time only through `TimeProvider`; tests use `FakeTimeProvider`. Primary keys are UUIDv7 (`Guid.CreateVersion7()`), which are time-ordered and keep indexes local.
+
+### D-025: Error handling
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Decision:** Expected outcomes (validation failure, not found, forbidden, conflict, rate limited) travel as `Result` values and are mapped to ProblemDetails at the API edge. Exceptions are only for unexpected failures. The global exception handler returns a generic 500 ProblemDetails with a `traceId` and never returns internal details (S4).
+
+### D-026: Naming
+- **Status:** Accepted · **By:** Claude · **Labels:** Cleanest · Fastest
+- **Decision:** Root namespace and project prefix `ObservabilityPlatform` (`ObservabilityPlatform.Domain`, …). Solution file `ObservabilityPlatform.slnx` (XML solution format, the default in the .NET 10 SDK).
+
+### D-027: Docs-sync enforcement
+- **Status:** Accepted · **By:** Claude · **Labels:** Recommended
+- **Decision:** A versioned `pre-push` hook in `properties/git-hooks/` (enabled with `git config core.hooksPath properties/git-hooks`) refuses a push whose commits change `src/`, `tests/` or `properties/` without also changing `docs/`. Agents never bypass it (`--no-verify`) unless the user explicitly asks.

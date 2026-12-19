@@ -1,0 +1,65 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+The backend (C# / .NET 10) of a self-hosted **Backend Observability & Operations Platform**. Backend apps send events; the platform stores them safely, groups repeated exceptions into incidents with a review workflow, offers search and summary metrics, and enforces strict access control and audit. The product spec is `docs/Features.md`. The web front-end is built by a **separate agent** from `docs/hand-off.md`.
+
+**Current state:** check `docs/ROADMAP.md` → "▶ Current position". As of Step 0 there is no code yet, only docs and the repo skeleton.
+
+## Start of every session (work may continue on another PC)
+
+The repository is the only memory. Nothing important lives only in a local Claude memory.
+1. `git fetch --all --prune`, switch to the branch named in ROADMAP "▶ Current position", then `git pull --ff-only`.
+2. Read ROADMAP "▶ Current position" → open items in `docs/infra-issues.md` → newest entry in `docs/SESSION-LOG.md`.
+3. On a new clone, run once: `git config core.hooksPath properties/git-hooks`.
+
+## Standing rules from the product owner
+
+- **Label every decision you ask the user to make:** each option gets `Recommended`, `Cleanest` and/or `Fastest` (stackable). The recommended option goes first. Record outcomes in `docs/DECISIONS.md`; pending questions are listed there as `P-xxx`, each with the step at which to ask.
+- **Ask before starting** when something is genuinely the user's call. Otherwise decide, document it in DECISIONS.md as decided by Claude, and move on.
+- **Docs-sync:** never create, merge or push a branch with stale docs. Every push that touches `src/`, `tests/` or `properties/` also updates `docs/` (at least the ROADMAP task boxes, "▶ Current position" and SESSION-LOG). The `pre-push` hook enforces this; never use `--no-verify` unless the user explicitly asks.
+- **Log every bug and infra/env problem** in `docs/infra-issues.md` (ID `IS-NNN`, type, severity, PC name, root cause, fixing commit), even if fixed in minutes.
+- **Root layout is fixed:** `properties/` (all non-code assets: `build/`, `docker/`, `scripts/`, `testing/`, `git-hooks/`), `src/`, `tests/`, plus `docs/`. Don't add other top-level folders, except tool-mandated hidden ones such as `.github/` for CI.
+- **`docs/hand-off.md` is written only after the user approves ROADMAP.md** (checkpoint CP-00). After that, update it whenever the API contract changes.
+- **Never describe a feature as working unless a passing test proves it** (spec rule 10). Checkpoint blocks record evidence: test counts and coverage numbers.
+- **Git flow:** one branch per roadmap step (`step/NN-name`). At a checkpoint, merge into `main` with `--no-ff`, tag `cp-NN`, and push. Push the step branch at the end of every session. The exact commands are in `docs/CONVENTIONS.md` §4–5.
+
+## Commands
+
+> Code and scripts arrive in Step 1. These are the **planned** commands (from `docs/TESTING.md`); they become valid at CP-01. Update this section then.
+
+```powershell
+dotnet build ObservabilityPlatform.slnx                     # must be 0 warnings (warnings are errors)
+dotnet test tests/ObservabilityPlatform.UnitTests           # fast, no Docker
+dotnet test tests/ObservabilityPlatform.UnitTests --filter "FullyQualifiedName~IncidentStatus"   # single test or class
+powershell -File properties/scripts/test.ps1 -Tier unit|integration|functional|e2e|smoke|all
+powershell -File properties/scripts/coverage.ps1            # merged coverage + gate (fails below thresholds)
+docker compose -f properties/docker/compose.yaml up -d      # API + PostgreSQL 18 + Keycloak
+```
+
+Integration, functional and E2E tests need **Docker running** (Testcontainers). Only Windows PowerShell 5.1 is guaranteed on the main dev PC, so scripts must stay 5.1-compatible.
+
+## Architecture (big picture; details in docs/ARCHITECTURE.md)
+
+- **Clean Architecture + feature slices, one deployable:** `Domain` (no dependencies) ← `Application` (use cases + ports) ← `Infrastructure` (EF Core, SQL) / `Api` (Minimal APIs, authentication and authorization). `Contracts` holds the HTTP DTOs, and query handlers may return them directly. Code is grouped by feature (`Ingestion`, `Events`, `Incidents`, `Metrics`, `Administration`, `Audit`, `Identity`). Handlers are plain injected classes, with no mediator. Architecture tests enforce the dependency rule.
+- **Two authentication schemes that are never interchangeable:** people send Keycloak OIDC JWTs (`Bearer`); reporting apps send per-source API keys (`Authorization: ApiKey obs_<keyId>_<secret>`, only a SHA-256 hash is stored). An event's source comes **only** from the API key, never from the payload.
+- **Authorization:** roles (Operator, Auditor, Administrator, SuperAdministrator) map to a static permission catalog. A fallback policy denies anything without a policy. Every query and command filters by the user's **source scope**, and out-of-scope IDs return `404`. 🔐 admin permissions also require an MFA-authenticated token (`acr`/`amr`). A disabled user is refused even with a valid token.
+- **Ingestion is synchronous and transactional:** validate each event (partial acceptance) → sanitize secrets **before** storing → insert sorted by `eventId` with `ON CONFLICT (source_id, client_event_id) DO NOTHING` → upsert incidents for **newly inserted** exception events only, sorted by key (deadlock-safe) → commit → respond with a result for every event. Duplicates count as accepted but are never stored twice.
+- **Incidents:** the key is `(source, environment, SHA-256(type | main location | endpoint))`, with line numbers stripped. Status machine: `New` → `Reviewed`/`Muted`/`Reopened`, changed only manually (D-002). A recurrence after review only bumps `occurrencesSinceReview`. Status changes use a dedicated `status_version` for optimistic concurrency (not `xmin`, because ingestion updates counters on the same row) and write history plus audit in the same transaction.
+- **Audit:** `audit_log` is append-only, enforced in PostgreSQL by triggers and grants, and written in the same transaction as the change. Security failures are aggregated per minute before being written.
+- **Metrics:** on-demand SQL (`percentile_cont` for p95) with a short HybridCache and `refresh=true`. Responses always echo the exact period.
+- **Conventions:** time only through `TimeProvider` (`FakeTimeProvider` in tests); UUIDv7 IDs; `Result` objects for expected failures mapped to RFC 9457 ProblemDetails; never log tokens, keys or payloads.
+
+## Testing requirements (docs/TESTING.md)
+
+- Five tiers, one project each: Unit (+ architecture tests), Integration (real PostgreSQL via Testcontainers, each test class in its own database cloned from a migrated template), Functional (in-process API + real database + test JWT issuer), E2E (container image + real Keycloak with TOTP + PostgreSQL), Smoke (any running environment, configured by environment variables).
+- Never use the EF in-memory provider or SQLite.
+- Coverage gates over merged unit + integration + functional runs: overall **≥ 85% line / ≥ 80% branch**; critical modules (Domain, ingestion validation and sanitization and writer, incident workflow, identity and access, API keys, audit writer) **≥ 95% / ≥ 90%**.
+- Must-have security tests: the authorization matrix (every endpoint × role), "no unprotected endpoint", IDOR checks, and secret-leak canaries (responses, database, audit, logs).
+- Every acceptance outcome `AC-01`…`AC-22` (Features §11) must map to a passing test in TESTING.md §7 before CP-10.
+
+## Packages
+
+Package versions are managed centrally under `properties/build/`. Banned because their licenses became commercial: MediatR ≥ 13, AutoMapper ≥ 15, FluentAssertions ≥ 8, MassTransit ≥ 9. Use plain handlers, explicit mapping and Shouldly instead. The approved list is in DECISIONS D-020.

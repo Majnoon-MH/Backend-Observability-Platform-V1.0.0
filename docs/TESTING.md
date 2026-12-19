@@ -1,0 +1,133 @@
+# Testing Strategy
+
+> **Status: strategy defined (Step 0). The test projects are created in Step 1.** This document is binding: a feature is only "done" when its tests in the right tiers exist, pass, and keep the coverage gates green (spec rule 10: planned ≠ completed).
+
+## 1. Principles
+
+1. **Test behavior, not implementation.** Assertions target observable outcomes: return values, HTTP responses, database state, audit entries.
+2. **Real dependencies where it matters.** Anything that touches persistence runs against **real PostgreSQL** (Testcontainers). The EF in-memory provider and SQLite are never used, because they hide SQL, constraint, upsert and concurrency behavior.
+3. **Deterministic.** No `DateTime.UtcNow` (use `FakeTimeProvider`), no random data without a fixed seed, and no sleeping (use polling with timeouts only in E2E).
+4. **Independent.** Every test sets up its own data and can run alone, in any order, in parallel with other test classes.
+5. **Readable.** Arrange / Act / Assert, builders for test data, and one behavior per test. Names follow `Subject_Scenario_ExpectedOutcome`.
+6. **Security is tested like a feature.** Authorization matrices, IDOR attempts, secret-leak canaries and limit breaches are first-class tests.
+
+## 2. Test tiers
+
+| Tier | Project (`tests/`) | Proves | Runs against | Speed | When |
+|---|---|---|---|---|---|
+| **Unit** | `ObservabilityPlatform.UnitTests` | Domain rules, validators, sanitizer, fingerprinting, endpoint normalization, permission catalog, key generation and verification, result mapping, **architecture rules** | Nothing external | ms | Every build, before every push |
+| **Integration** | `ObservabilityPlatform.IntegrationTests` | Persistence: EF mappings, migrations, hand-written SQL (bulk insert, upserts, metrics), constraints, DB-enforced append-only audit, concurrency | PostgreSQL container | seconds | Before every push, CI |
+| **Functional** | `ObservabilityPlatform.FunctionalTests` | Each feature through HTTP: contracts, status codes, ProblemDetails, validation, authN/Z matrix, IDOR, audit creation, limits, rate limits, caching semantics | In-process API (`WebApplicationFactory`) + PostgreSQL container + test JWT issuer | seconds | CI, before checkpoints |
+| **End-to-end (E2E)** | `ObservabilityPlatform.E2ETests` | Spec workflows **A–E** across the real deployment: container image, Keycloak login with MFA, PostgreSQL, network | Containers on a Docker network (Testcontainers), or any running stack via `E2E_BASE_URL` | minutes | CI on `main` and step branches, before every checkpoint |
+| **Smoke** | `ObservabilityPlatform.SmokeTests` | A deployment is alive and safe: health, auth enforced, ingest → query round trip with a dedicated smoke source | Any running environment, configured by environment variables | seconds | After every `docker compose up` or deployment |
+
+Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the PostgreSQL template-database fixture, the test token issuer, API clients, and canary secrets.
+
+### 2.1 Tier details
+
+**Unit**
+- Covers pure code only. Ports are replaced with small hand-written fakes; NSubstitute is used only when a fake would be heavier than the test.
+- **Property-based tests** (fixed seeds) for the sanitizer ("output never contains any canary secret"), endpoint normalization (idempotent: `normalize(normalize(x)) == normalize(x)`) and fingerprinting (stable across line-number changes).
+- **Architecture tests** (ArchUnitNET) enforce the dependency rule (ARCHITECTURE §4), "Domain references no framework packages", and naming and sealing conventions.
+
+**Integration**
+- One PostgreSQL container per test assembly. Migrations are applied **once** to a template database, and each test class gets a fresh database cloned from it (`CREATE DATABASE … TEMPLATE …`). This is fast and lets test classes run in parallel.
+- Must include: migrations apply to an empty database; the unique constraints behind idempotency and incident keys; `ON CONFLICT` paths; **concurrent ingestion of the same fingerprint producing exact counts without deadlocks**; percentile and top-N correctness on known datasets (empty, one sample, ties); `UPDATE`, `DELETE` and `TRUNCATE` on `audit_log` rejected.
+
+**Functional**
+- `WebApplicationFactory<Program>` with the real middleware pipeline, real authentication handlers and a real database. Only the token issuer is swapped for a local test issuer (RSA key) that can mint tokens with any `sub`, `acr` or `amr`, or an expired lifetime.
+- **Authorization matrix:** every endpoint × {anonymous, source key, Operator, Auditor, Administrator, SuperAdministrator, disabled user, MFA-less admin} has an expected outcome, checked in data-driven tests.
+- **No unprotected endpoint:** a test enumerates every mapped endpoint and fails if one has no permission policy and isn't on the explicit anonymous allowlist (`/health/*`, `/openapi/*` in Development).
+- **IDOR:** reading or changing records of another source scope returns `404` and never leaks data.
+- **Audit completeness:** every sensitive action in ARCHITECTURE §9.6 produces exactly the expected audit entry.
+- **Secret-leak canaries:** events carrying known fake secrets are ingested; then API responses, database rows, audit rows and captured logs are asserted to contain none of them.
+
+**E2E**
+- A Testcontainers network runs PostgreSQL, Keycloak (realm imported from `properties/docker/keycloak/`) and the API image **built from the real Dockerfile**.
+- Real OIDC sign-ins for test users of each role. Admins sign in with a TOTP code generated from the test realm's known OTP secret (Otp.NET).
+- Scenarios are spec workflows: **A** (report events), **B** (investigate), **C** (review incident), **D** (manage access, including revocation taking effect), **E** (trends to drill-down).
+- Can target an external stack with `E2E_BASE_URL` (plus credential variables) instead of starting containers.
+
+**Smoke**
+- Five or fewer checks, under 30 seconds, safe to run in production: `/health/live` and `/health/ready` are 200; a protected endpoint without a token returns 401; ingesting one event with the smoke source key is accepted; that event can be read back by the smoke user.
+- Configured with `SMOKE_BASE_URL`, `SMOKE_INGEST_KEY`, and smoke-user credentials. It uses environment `smoke`, so the data is easy to filter out.
+
+## 3. Coverage policy
+
+**Measured:** unit + integration + functional runs, merged. E2E and smoke run out of process and aren't counted.
+**Tools:** `coverlet.collector` produces Cobertura per run, ReportGenerator merges them into HTML and a summary, and `properties/scripts/coverage.ps1` enforces the thresholds from `properties/testing/coverage-thresholds.json` (built in Step 1).
+
+| Scope | Line | Branch |
+|---|---|---|
+| Whole product (all `src/` assemblies) | ≥ 85% | ≥ 80% |
+| **Critical modules** (below) | **≥ 95%** | **≥ 90%** |
+
+**Critical modules** (the exact namespaces are fixed in Step 1 and mapped in the thresholds file):
+1. `Domain`: everything (status machine, fingerprint, endpoint normalization, value objects).
+2. Ingestion: batch and event validation, sanitization and redaction, idempotent bulk writer, incident upsert.
+3. Incidents: status-change handling, since-review tracking.
+4. Identity and access: permission catalog, policies, MFA requirement, source scope, user status enforcement, API-key generation and verification, privilege rules.
+5. Audit writer.
+
+**Exclusions** are allowed only for generated code (EF migrations, source generators). Hand-written code is never excluded to reach a number. `[ExcludeFromCodeCoverage]` requires a justification comment and a mention in the checkpoint notes.
+
+**Mutation testing (Step 9):** Stryker.NET runs on `Domain` and the critical Application modules, with a target mutation score of at least 80%. This proves the tests assert something, not merely execute code. The score is recorded in the checkpoint block.
+
+## 4. Authentication in tests
+
+| Tier | People | Sources |
+|---|---|---|
+| Unit | n/a (permission logic tested directly) | key format and hash tested directly |
+| Integration | n/a | n/a |
+| Functional | Local test issuer (RSA) mints JWTs; users and roles are seeded in the database | Real API keys created through the admin API or seeded |
+| E2E | Real Keycloak sign-in; admins use TOTP | Real keys created through the admin API |
+| Smoke | Real sign-in of a dedicated smoke user | Dedicated smoke source key |
+
+Test credentials exist only in the test realm and test settings. They are never valid anywhere else and are clearly named (`e2e-operator`, …).
+
+## 5. Running tests
+
+> Scripts and projects are created in Step 1; these commands become valid at CP-01.
+
+```powershell
+# Prerequisites: .NET SDK per global.json, Docker Desktop RUNNING (see docs/infra-issues.md IS-001)
+dotnet build ObservabilityPlatform.slnx
+dotnet test tests/ObservabilityPlatform.UnitTests
+powershell -File properties/scripts/test.ps1 -Tier unit|integration|functional|e2e|smoke|all
+powershell -File properties/scripts/coverage.ps1      # unit+integration+functional, merged report + gates
+```
+
+Reports are written to `artifacts/` (git-ignored). Checkpoint blocks in ROADMAP.md record the numbers.
+
+## 6. Flaky tests
+
+A flaky test is a bug. Log it in [infra-issues.md](infra-issues.md) with type `Flaky-test`. Only while that issue is open may the test be quarantined with `[Trait("Quarantine", "IS-xxx")]`. A checkpoint can't be reached with quarantined tests in critical modules.
+
+## 7. Acceptance traceability (Features.md §11)
+
+Each acceptance outcome must be proven by at least one passing test before CP-10. Fill in the test names as steps complete.
+
+| ID | Acceptance outcome (§11) | Step | Proven by (tier: test) | Status |
+|---|---|---|---|---|
+| AC-01 | An approved application can submit valid events | 4 | | ⬜ |
+| AC-02 | A mixed submission accepts valid records and explains rejected ones | 4 | | ⬜ |
+| AC-03 | Repeating an accepted event doesn't create another copy | 4 | | ⬜ |
+| AC-04 | The source of each accepted event can be identified | 4–5 | | ⬜ |
+| AC-05 | Authorized users find events by time range, severity, endpoint, error category | 5 | | ⬜ |
+| AC-06 | Newest matching events appear first by default | 5 | | ⬜ |
+| AC-07 | A user can inspect an individual event's details | 5 | | ⬜ |
+| AC-08 | Invalid search criteria are handled clearly | 5 | | ⬜ |
+| AC-09 | Repeated recognizable exceptions are grouped into an incident | 6 | | ⬜ |
+| AC-10 | Incident shows first seen, last seen, count, severity, status | 6 | | ⬜ |
+| AC-11 | An authorized user can change status between Reviewed, Muted, Reopened | 6 | | ⬜ |
+| AC-12 | Status changes appear in the audit history | 6 | | ⬜ |
+| AC-13 | Summary presents event counts by severity | 7 | | ⬜ |
+| AC-14 | Summary identifies the leading endpoints by error count | 7 | | ⬜ |
+| AC-15 | Summary presents p95 request duration | 7 | | ⬜ |
+| AC-16 | The selected time period is clear | 7 | | ⬜ |
+| AC-17 | Unauthenticated users can't access protected information | 3 | | ⬜ |
+| AC-18 | Users can't act outside their permissions | 3, 8 | | ⬜ |
+| AC-19 | Approved sources are identifiable and their access can be revoked | 3 | | ⬜ |
+| AC-20 | Sensitive credentials aren't exposed in event details or audit history | 4, 8 | | ⬜ |
+| AC-21 | Changes to access and incident status are recorded | 6, 8 | | ⬜ |
+| AC-22 | A documented data-retention policy exists | 9 | | ⬜ |

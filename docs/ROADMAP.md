@@ -1,0 +1,318 @@
+# Roadmap: Backend Observability & Operations Platform (backend, C#)
+
+This is the single source of truth for **what is done, what is next, and where to resume**, on any PC and for any agent. Product scope comes from [Features.md](Features.md), design from [ARCHITECTURE.md](ARCHITECTURE.md), decisions from [DECISIONS.md](DECISIONS.md), and test rules from [TESTING.md](TESTING.md).
+
+**Status legend:** ⬜ not started · 🟨 in progress · ✅ checkpoint reached · ⛔ blocked
+
+---
+
+## ▶ Current position
+
+> Update this block at the end of **every** session and at every checkpoint. Keep it short.
+
+| | |
+|---|---|
+| **Step** | 0, Foundations (🟨 waiting for user approval of this roadmap) |
+| **Branch** | `main` (bootstrap commit) |
+| **Last checkpoint** | none |
+| **Next action** | 1) User reviews and approves ROADMAP.md, then write `docs/hand-off.md` and reach CP-00. 2) User provides the git remote URL, then `git remote add origin <url>` and push `main` and the tags. 3) Start Step 1 on branch `step/01-scaffold`. |
+| **Blockers** | IS-002: no git remote yet (blocks cross-PC continuation). IS-001: Docker engine stopped on PC `MEH-D` (blocks container-based tests from Step 1). |
+
+---
+
+## Overview
+
+| Step | Name | Spec coverage | Size | Status | Checkpoint |
+|---|---|---|---|---|---|
+| 0 | Foundations: decisions, docs, project memory | All (planning) | S | 🟨 | CP-00 |
+| 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ⬜ | CP-01 |
+| 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ⬜ | CP-02 |
+| 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ⬜ | CP-03 |
+| 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
+| 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ⬜ | CP-05 |
+| 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ⬜ | CP-06 |
+| 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ⬜ | CP-07 |
+| 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ⬜ | CP-08 |
+| 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ⬜ | CP-09 |
+| 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ⬜ | CP-10 = **MVP ready** |
+
+**Front-end (P1, separate agent).** It can start after **CP-00** from `hand-off.md` (planned contract, with mock data). Real integration unlocks step by step: **CP-03** sign-in, `/me` and source admin; **CP-05** events; **CP-06** incidents; **CP-07** metrics; **CP-08** users, audit and security.
+
+---
+
+## Checkpoint protocol (applies to every step)
+
+A checkpoint `CP-NN` is reached only when **all** of these are true:
+
+1. Every task in the step is checked.
+2. `dotnet build` has **0 warnings and 0 errors** (warnings are errors).
+3. All existing test tiers are green: unit, integration, functional, plus E2E and smoke once they exist.
+4. Coverage gates are met (TESTING.md §3), and the numbers are recorded in the step's checkpoint block.
+5. Docs are synced: this file (tasks, checkpoint block, ▶ Current position), [SESSION-LOG.md](SESSION-LOG.md), [infra-issues.md](infra-issues.md), plus DECISIONS, ARCHITECTURE, TESTING and `hand-off.md` if they changed.
+6. The step branch is merged to `main` with `--no-ff`, tagged `cp-NN`, and pushed together with the tags (exact commands in [CONVENTIONS.md](CONVENTIONS.md#4-checkpoint-procedure)).
+
+**Resuming on another PC:** `git pull` → read `CLAUDE.md` → **▶ Current position** above → open issues in `infra-issues.md` → latest `SESSION-LOG.md` entry → continue with "Next action".
+
+---
+
+## Step 0: Foundations (decisions, docs, project memory)
+
+**Branch:** `main` (bootstrap) · **Goal:** understand the product, settle the architecture, and make the project resumable from any PC.
+
+- [x] Product spec stored in the repo: `docs/Features.md`
+- [x] Key decisions asked (D-001 … D-004) and all technical decisions recorded with labels: `docs/DECISIONS.md`
+- [x] Architecture: `docs/ARCHITECTURE.md`
+- [x] Testing strategy, coverage gates and acceptance traceability: `docs/TESTING.md`
+- [x] Conventions (git workflow, docs-sync rule, decision labels, coding rules): `docs/CONVENTIONS.md`
+- [x] This roadmap with checkpoints
+- [x] Issue log `docs/infra-issues.md` and session journal `docs/SESSION-LOG.md`
+- [x] `CLAUDE.md` (via `/init`) and docs index `docs/README.md`
+- [x] `git init`, `.gitignore`, `.gitattributes`, docs-sync `pre-push` hook in `properties/git-hooks/`
+- [ ] **User approves this roadmap** ← gate
+- [ ] `docs/hand-off.md` for the front-end agent (only **after** approval)
+- [ ] Remote configured and `main` pushed with tag `cp-00` (needs URL: IS-002)
+
+**Exit criteria:** roadmap approved, `hand-off.md` committed, pushed to the remote.
+
+**Checkpoint CP-00**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Notes: —
+
+---
+
+## Step 1: Solution scaffold and engineering baseline
+
+**Branch:** `step/01-scaffold` · **Goal:** a building, testable, runnable skeleton with every test tier and the coverage gate wired up, so that from here on every feature arrives with its tests.
+
+**Tasks**
+- [ ] `global.json` (SDK 10.0.405, `rollForward: latestFeature`), `.editorconfig`, root `Directory.Build.props` → `properties/build/*.props` (nullable, warnings as errors, analyzers at `latest-recommended`, deterministic build, NuGet audit as error), central package management
+- [ ] `ObservabilityPlatform.slnx` with `src/` projects Domain, Application, Infrastructure, Contracts, Api and `tests/` projects Testing, UnitTests, IntegrationTests, FunctionalTests, E2ETests, SmokeTests
+- [ ] API host baseline: Minimal APIs, ProblemDetails + global exception handler, OpenAPI document + Scalar (Development), `/health/live` and `/health/ready`, JSON conventions, JSON console logging, correlation-ID middleware, security headers, options validated on start, `TimeProvider`
+- [ ] Infrastructure baseline: EF Core + Npgsql registration, empty `DbContext`, migrations setup, connection resiliency
+- [ ] Dockerfile (multi-stage, non-root, chiseled) and `properties/docker/compose.yaml` (PostgreSQL 18, Keycloak, API) with `.env.example`
+- [ ] Keycloak realm `observability` (import JSON): API audience, public front-end client (Auth Code + PKCE), test users for each role, OTP required for admin groups, short token lifetime, events enabled
+- [ ] Test kit: PostgreSQL template-database fixture, `WebApplicationFactory` base with test JWT issuer, builders, canary secrets
+- [ ] **One green test in every tier** (unit, integration, functional, E2E, smoke) to prove the wiring
+- [ ] Architecture tests (dependency rule)
+- [ ] Coverage pipeline: coverlet → ReportGenerator merge → `properties/scripts/coverage.ps1` with `properties/testing/coverage-thresholds.json`
+- [ ] Scripts in `properties/scripts/`: `setup-dev.ps1` (hooks path, tool restore), `build.ps1`, `test.ps1 -Tier …`, `smoke.ps1`
+- [ ] CI pipeline for the chosen remote host (P-004): build, unit, integration, functional with coverage gate, E2E, vulnerability audit
+- [ ] Update `CLAUDE.md` with the real commands
+
+**Exit criteria:** clean build; each tier has at least one green test; the coverage report is generated and the gate script fails and passes correctly; `docker compose up` gives `/health/ready = 200` and a working Keycloak sign-in.
+
+**Checkpoint CP-01**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: build — · unit — · integration — · functional — · e2e — · smoke —
+- Coverage: overall line —/branch — · critical line —/branch —
+- Notes: —
+
+---
+
+## Step 2: Domain model and persistence
+
+**Branch:** `step/02-domain-persistence` · **Spec:** §4, F2, F4, F5, F7, F8 (model) · **Goal:** the domain rules and the database schema they live in.
+
+**Tasks**
+- [ ] Value objects: `Severity`, `ErrorCategory` (unknown input → `Other`), `Endpoint` (normalization, ARCHITECTURE §7.3), `CorrelationId`, `TimeRange` (default 24 h, max 30 days, half-open), `Fingerprint` (§7.2), environment name
+- [ ] Aggregates and entities: `Event`, `Incident` (status machine D-002, counters, since-review, highest severity), `IncidentStatusChange`, `Source` (Active/Disabled/Revoked), `SourceApiKey`, `PlatformUser` (roles, source scope, status), `AuditEntry`
+- [ ] Static role → permission catalog, with the MFA-required permission set (ARCHITECTURE §9.2)
+- [ ] EF Core mappings, initial migration, indexes (§6), UUIDv7 keys, enum storage, `jsonb` attributes
+- [ ] Append-only `audit_log` enforced in the database (triggers + grants); separate application and migration database roles
+- [ ] Migration strategy: apply on startup in Development and Compose; idempotent SQL script or bundle for production
+
+**Tests:** unit (status transitions tested exhaustively, fingerprint and endpoint normalization including property-based tests, time-range rules, permission catalog) · integration (migrations on an empty database, mapping round-trips, unique constraints, audit `UPDATE`/`DELETE`/`TRUNCATE` rejected).
+**Exit criteria:** protocol met. `Domain` coverage at least 95% line and 90% branch.
+
+**Checkpoint CP-02**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 3: Identity, access control and source identity
+
+**Branch:** `step/03-identity-access` · **Spec:** F7, S1, S2, S3, S5, S10, §5, Workflow D (sources) · **Acceptance:** AC-17, AC-18, AC-19 · **Pending decision:** P-002
+
+**Tasks**
+- [ ] JWT bearer authentication against Keycloak (issuer, audience, JWKS, lifetime, small clock skew)
+- [ ] User provisioning on first valid request, with no roles (deny by default); disabled users blocked on every request; SuperAdministrator bootstrap from configuration (audited)
+- [ ] Permission policies for every endpoint, a fallback policy that denies everything else, an MFA requirement (`acr`/`amr`) for 🔐 permissions, and a source-scope helper used by all queries and commands
+- [ ] `GET /api/v1/me`: profile, roles, effective permissions, source scope
+- [ ] API-key authentication scheme: `obs_<keyId>_<secret>` format, generation, SHA-256 hash, constant-time check, identical `401` for unknown/revoked/expired/disabled, throttled `last_used_at`
+- [ ] Source administration: register, list, get, disable, enable, revoke; create key (shown once) and revoke key; every action audited
+- [ ] Security events: authentication failures, access denied, MFA required, aggregated per minute before they are written
+- [ ] Safe error responses (no internals); `404` for out-of-scope records
+
+**Tests:** unit (catalog, MFA evaluation, key format and hash, scope rules) · functional (**authorization matrix** for every endpoint × role, the "no unprotected endpoint" test, disabled user, revoked or disabled source, IDOR, audit entries) · E2E (real Keycloak sign-in for each role; an admin without MFA is refused privileged actions).
+
+**Checkpoint CP-03**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 4: Event collection (ingestion)
+
+**Branch:** `step/04-ingestion` · **Spec:** F1, F2, S4, S6, Workflow A · **Acceptance:** AC-01, AC-02, AC-03, AC-04, AC-20
+
+**Tasks**
+- [ ] Contract `POST /api/v1/ingest/events`: 1–500 events; response with `received`, `accepted`, `duplicates`, `rejected` and one result per event (status, errors, warnings)
+- [ ] Request limits: body size, JSON depth, field lengths, attribute rules, `occurredAt` window (ARCHITECTURE §9.5)
+- [ ] Per-event validation that collects every reason; partial acceptance
+- [ ] Sanitization pipeline: attribute key denylist and optional allowlist, secret detectors (JWT, bearer/basic credentials, private keys, access-key formats, our `obs_` keys, connection-string passwords, Luhn-valid card numbers), email masking, redaction counter
+- [ ] Endpoint normalization and fingerprint computed at ingestion
+- [ ] Idempotent bulk persistence: `unnest` insert sorted by `eventId` with `ON CONFLICT DO NOTHING`; duplicates inside a batch; source identity taken only from the credential; transaction retry on `40P01`/`40001`
+- [ ] Per-source rate limiting (`429` + `Retry-After`)
+
+**Tests:** unit (every validator branch, property-based sanitizer tests with canaries, normalization) · integration (bulk insert, duplicates including concurrent retries, a 500-event batch) · functional (mixed batch, 500 vs 501 events, `413`, `401` for unknown/disabled/revoked keys, `429`, a source field in the payload is ignored, **secrets never stored or returned**) · E2E (Workflow A).
+
+**Checkpoint CP-04**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 5: Event investigation (search and details)
+
+**Branch:** `step/05-event-search` · **Spec:** F2, F3, Workflow B (events) · **Acceptance:** AC-04, AC-05, AC-06, AC-07, AC-08
+
+**Tasks**
+- [ ] `GET /api/v1/events`: `from`/`to` (default last 24 h, max 30 days), `severity` (multiple values), `endpoint`, `errorCategory` (multiple), `sourceId` (multiple, inside scope), `correlationId`; sort `newest` (default) or `longest`; `page`/`pageSize` (50 default, 200 max, depth cap); `totalCount`; the effective period echoed back
+- [ ] Filter validation as ProblemDetails with per-field errors (never misleading results)
+- [ ] `GET /api/v1/events/{id}`: exception details only with `events.read-exception-details`; `404` outside scope
+- [ ] Seed script for a realistic dataset; indexes verified with `EXPLAIN`, with results noted in ARCHITECTURE §6
+
+**Tests:** unit (filter parsing and validation branches) · integration (filter correctness, ordering, paging, scope) · functional (every filter and combinations, invalid values, permission-gated details, IDOR) · E2E (Workflow B, events part).
+
+**Checkpoint CP-05**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 6: Incident grouping and review workflow
+
+**Branch:** `step/06-incidents` · **Spec:** F4, F5, Workflows B and C, rules 1–5 · **Acceptance:** AC-09, AC-10, AC-11, AC-12, AC-21
+
+**Tasks**
+- [ ] Incident upsert inside the ingestion transaction: only newly stored events count; first/last seen; highest severity; upserts ordered by key; events linked to the incident
+- [ ] Since-review tracking (`lastReviewedAt`, `occurrencesSinceReview`) per D-002
+- [ ] `GET /api/v1/incidents` (filters: status, severity, source, endpoint, last-seen period; sort by last seen or by occurrences; paging), `GET /incidents/{id}`, `GET /incidents/{id}/events`
+- [ ] `POST /api/v1/incidents/{id}/status-changes` with `expectedVersion` (`409` on conflict), transition rules (`409 invalid-status-transition`), and history plus audit written in the same transaction
+- [ ] `GET /api/v1/incidents/{id}/history`
+
+**Tests:** unit (transition table tested exhaustively) · integration (**concurrent batches with the same fingerprint give exact counts and no deadlocks**; duplicates never change counts; since-review counter) · functional (status changes for each role, invalid transitions, concurrency conflict, history and audit content) · E2E (Workflow C).
+
+**Checkpoint CP-06**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 7: Operational summary metrics
+
+**Branch:** `step/07-metrics` · **Spec:** F6, Workflow E, rule 6 · **Acceptance:** AC-13, AC-14, AC-15, AC-16
+
+**Tasks**
+- [ ] `GET /api/v1/metrics/summary?from&to[&sourceId][&refresh=true]`: counts for every severity (zero-filled), top 10 endpoints by Error + Critical count (deterministic tie-break), `p95Ms` with `sampleSize`, the period echoed back, `generatedAt`, `fromCache`
+- [ ] HybridCache with a short TTL and scope-aware keys; `refresh=true` bypasses it
+- [ ] Wording guard: the response and docs never claim availability or overall health (F6)
+
+**Tests:** unit (period validation, response shaping) · integration (percentile correctness against known datasets: empty, a single sample, ties, large set; top-10 ordering) · functional (period echo, refresh semantics, scope isolation) · E2E (Workflow E: summary, then drill down into events and incidents).
+
+**Checkpoint CP-07**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 8: Administration, audit and security visibility
+
+**Branch:** `step/08-admin-audit` · **Spec:** F8, S1 (disable), S9, S10, §5.4–5.5, Workflow D · **Acceptance:** AC-18, AC-20, AC-21 · **Pending decision:** P-005
+
+**Tasks**
+- [ ] User administration: list and search, assign and remove roles, set source scope, disable and enable
+- [ ] Privilege rules: only a SuperAdministrator grants admin roles; no self-escalation; the last active SuperAdministrator is protected
+- [ ] `GET /api/v1/audit` (category, action, actor, target, period; paging)
+- [ ] `GET /api/v1/security/activity`: failed authentications, denials, repeated-failure aggregation by key prefix, user and IP
+- [ ] Audit completeness matrix enforced by tests; secrets never appear in audit or security records
+
+**Tests:** unit (privilege rules) · functional (matrix, rules, audit queries, leak canaries) · integration (audit query performance and filters) · E2E (Workflow D: revoke a user and a source, then verify further access is denied).
+
+**Checkpoint CP-08**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Step 9: Privacy, retention and security hardening
+
+**Branch:** `step/09-hardening` · **Spec:** S4, S6, S7, S8, rule 9 · **Acceptance:** AC-20, AC-22 · **Pending decision:** P-001
+
+**Tasks**
+- [ ] `docs/DATA-RETENTION.md`: retention per data type (events, incidents, audit, security records), legal holds, how cleanup will be controlled (the policy is MVP; automated cleanup is P3)
+- [ ] Threat model (STRIDE) in `docs/THREAT-MODEL.md`, with mitigations implemented or logged as issues
+- [ ] HTTPS/HSTS and forwarded-headers guidance; CORS allowlist for the front-end origin; security headers; database TLS settings; secrets handling guidance
+- [ ] Rate limits on query endpoints; request timeouts; paging-depth limits verified
+- [ ] Log hygiene verified (no tokens, keys or payloads in captured logs)
+- [ ] Dependency vulnerability gate in CI; optional container image scan
+- [ ] **Mutation testing** (Stryker.NET) on critical modules: score ≥ 80%
+
+**Tests:** functional (headers, CORS, limits) · secret-leak tests across logs · mutation report.
+
+**Checkpoint CP-09**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: — · Mutation score: —
+- Notes: —
+
+---
+
+## Step 10: Release readiness (MVP acceptance)
+
+**Branch:** `step/10-release` · **Spec:** §11 · **Acceptance:** all of AC-01 … AC-22 · **Pending decision:** P-003
+
+**Tasks**
+- [ ] E2E suite covers Workflows A–E end to end on the containerized stack
+- [ ] Smoke suite and `properties/scripts/smoke.ps1` runnable against any environment
+- [ ] Acceptance traceability matrix in TESTING.md §7 complete: every AC has a passing test
+- [ ] OpenAPI contract snapshot test (protects the front-end contract); `docs/api/openapi.json` published
+- [ ] `docs/OPERATIONS.md`: deploy, configure, migrate and upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests
+- [ ] Baseline performance check against the ARCHITECTURE §11 targets (results recorded, not assumed)
+- [ ] Final coverage report, release notes, tag `v1.0.0`
+
+**Checkpoint CP-10 (MVP functionally ready)**: ⬜ not reached
+- Date: — · Tag/commit: —
+- Verification: —
+- Coverage: —
+- Notes: —
+
+---
+
+## Phase 2: post-MVP (spec §9)
+
+These stay **planned** until built and verified (spec rule 10). They are detailed when the MVP is done.
+
+| ID | Enhancement | Notes |
+|---|---|---|
+| P1 | Web dashboard | Separate agent via `hand-off.md`; can run in parallel with Steps 1–10 |
+| P2 | Alert rules and notifications | Webhook or messaging; de-duplicated notifications |
+| P3 | Automated retention cleanup | Follows the DATA-RETENTION policy; partitioning makes cleanup cheap |
+| P4 | Saved filters | Personal and shared; always re-checked against permissions |
+| P5 | Expanded incident workflow | `Resolved` state, assignment, notes; automatic reopening on regression from `Resolved` |
+| P6 | Additional reporting | Every metric needs a precise definition |

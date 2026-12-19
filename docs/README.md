@@ -1,0 +1,46 @@
+# Project docs: start here
+
+This folder is the project's **memory**. Everything needed to continue on another PC, or with another agent, lives in the repository, never only on one machine.
+
+## Resume in 5 steps
+
+1. `git pull` on the branch named in [ROADMAP.md](ROADMAP.md) → **▶ Current position**.
+2. Read [`CLAUDE.md`](../CLAUDE.md) at the repository root (working rules).
+3. Read ROADMAP **▶ Current position**: the step, branch, next action and blockers.
+4. Check [infra-issues.md](infra-issues.md) for open issues that may affect you, especially `Env` issues for the PC you are on.
+5. Read the newest entry of [SESSION-LOG.md](SESSION-LOG.md), then continue with "Next action".
+
+## Index
+
+| File | What it holds | Update when |
+|---|---|---|
+| [Features.md](Features.md) | Product specification, the source of truth for behavior | Only when the product owner changes scope |
+| [ROADMAP.md](ROADMAP.md) | Steps, tasks, checkpoints, **current position** | Every finished task, every session end, every checkpoint |
+| [DECISIONS.md](DECISIONS.md) | Every decision with Recommended / Cleanest / Fastest labels, plus pending questions | A decision is made, changed or becomes due |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How the system is built: layers, data, flows, API, security | The design changes |
+| [TESTING.md](TESTING.md) | Test tiers, coverage gates, acceptance traceability | Strategy or gates change; acceptance tests land |
+| [CONVENTIONS.md](CONVENTIONS.md) | Git workflow, checkpoint and session protocols, docs-sync rule, coding rules | The workflow changes |
+| [infra-issues.md](infra-issues.md) | **Every** bug and infra/environment problem | Found, status changed or fixed |
+| [SESSION-LOG.md](SESSION-LOG.md) | Journal of work sessions (newest first) | End of every session |
+| `hand-off.md` | Brief for the front-end agent | Created after ROADMAP approval; updated whenever the API contract changes |
+
+Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.md` and `api/openapi.json` (Step 10).
+
+## New PC setup
+
+1. Install the prerequisites:
+   - .NET SDK **10.0.4xx** (see `global.json`; any 10.0 feature band at or above it works).
+   - Git.
+   - **Docker Desktop, running** (needed for integration, functional and E2E tests and Compose).
+   - PowerShell: Windows PowerShell 5.1 works, PowerShell 7+ is recommended.
+2. Clone the repository and enable the docs-sync hook (once per clone):
+
+   ```powershell
+   git clone <remote-url> backend-observability-platform
+   cd backend-observability-platform
+   git config core.hooksPath properties/git-hooks
+   ```
+
+3. From CP-01 on: `powershell -File properties/scripts/setup-dev.ps1`, then `dotnet build ObservabilityPlatform.slnx` and `dotnet test`.
+4. If anything fails on this PC, log it in [infra-issues.md](infra-issues.md) as type `Env` with the PC name.
+5. Continue with "Resume in 5 steps" above.
