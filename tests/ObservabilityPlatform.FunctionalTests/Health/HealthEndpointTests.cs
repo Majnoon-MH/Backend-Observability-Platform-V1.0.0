@@ -31,7 +31,7 @@ public sealed class HealthEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
     public async Task Ready_DatabaseUnreachable_Returns503WhileLiveStays200()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var factory = new FunctionalApiFactory(api.Server.ConnectionStringFor("database_that_does_not_exist"));
+        await using var factory = new FunctionalApiFactory(api.Server.ApplicationConnectionStringFor("database_that_does_not_exist"));
         using var client = factory.CreateClient();
 
         using var ready = await client.GetAsync("/health/ready", cancellationToken);
@@ -40,5 +40,19 @@ public sealed class HealthEndpointTests(ApiFixture api) : IClassFixture<ApiFixtu
         ready.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         (await ready.Content.ReadAsStringAsync(cancellationToken)).ShouldBe("Unhealthy");
         live.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Ready_SchemaNotMigrated_Returns503()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await api.Server.CreateEmptyDatabaseAsync(cancellationToken);
+        await using var factory = new FunctionalApiFactory(database.ApplicationConnectionString);
+        using var client = factory.CreateClient();
+
+        using var ready = await client.GetAsync("/health/ready", cancellationToken);
+
+        ready.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        (await ready.Content.ReadAsStringAsync(cancellationToken)).ShouldBe("Unhealthy");
     }
 }

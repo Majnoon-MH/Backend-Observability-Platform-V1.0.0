@@ -27,6 +27,30 @@ public sealed class InfrastructureRegistrationTests
         options.ApplyMigrationsOnStartup.ShouldBeTrue();
     }
 
+    [Fact]
+    public void AddPlatformInfrastructure_BindsTheOwnerConnectionForMigrations()
+    {
+        const string owner = "Host=db.example;Database=observability;Username=owner";
+        using var provider = BuildProvider(new()
+        {
+            ["ConnectionStrings:Platform"] = ConnectionString,
+            ["ConnectionStrings:PlatformMigrations"] = owner,
+        });
+
+        var options = provider.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+
+        options.MigrationsConnectionString.ShouldBe(owner);
+        options.EffectiveMigrationsConnectionString.ShouldBe(owner);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void EffectiveMigrationsConnectionString_WithoutAnOwnerConnection_IsTheApplicationConnection(string? owner) =>
+        new DatabaseOptions { ConnectionString = ConnectionString, MigrationsConnectionString = owner }
+            .EffectiveMigrationsConnectionString.ShouldBe(ConnectionString);
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

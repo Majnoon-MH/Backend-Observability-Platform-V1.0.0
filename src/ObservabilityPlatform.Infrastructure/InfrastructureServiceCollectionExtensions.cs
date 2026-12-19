@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -15,18 +14,21 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddOptions<DatabaseOptions>()
             .Bind(configuration.GetSection(DatabaseOptions.SectionName))
-            .Configure(options => options.ConnectionString =
-                configuration.GetConnectionString(DatabaseOptions.ConnectionStringName) ?? string.Empty)
+            .Configure(options =>
+            {
+                options.ConnectionString = configuration.GetConnectionString(DatabaseOptions.ConnectionStringName) ?? string.Empty;
+                options.MigrationsConnectionString = configuration.GetConnectionString(DatabaseOptions.MigrationsConnectionStringName);
+            })
             .Validate(
                 options => !string.IsNullOrWhiteSpace(options.ConnectionString),
                 $"ConnectionStrings:{DatabaseOptions.ConnectionStringName} is required.")
             .ValidateOnStart();
 
         services.AddDbContext<PlatformDbContext>((provider, builder) =>
-            builder.UseNpgsql(provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
+            PlatformDbContextFactory.Configure(builder, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));
 
         services.AddHealthChecks()
-            .AddDbContextCheck<PlatformDbContext>(name: "database", tags: [HealthCheckTags.Ready]);
+            .AddCheck<DatabaseReadinessCheck>(DatabaseReadinessCheck.Name, tags: [HealthCheckTags.Ready]);
 
         return services;
     }

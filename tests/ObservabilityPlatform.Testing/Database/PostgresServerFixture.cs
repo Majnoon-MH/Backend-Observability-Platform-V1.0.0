@@ -10,6 +10,8 @@ namespace ObservabilityPlatform.Testing.Database;
 /// One PostgreSQL container per test assembly (register it with <c>[assembly: AssemblyFixture]</c>).
 /// Migrations run once into a template database; every test class then gets its own clone through
 /// <see cref="CreateDatabaseAsync"/>, so test classes can run in parallel (TESTING.md section 2.1).
+/// Two roles, as in production (D-030): the container's superuser owns the schema and applies migrations, and the
+/// least-privilege application role <see cref="DatabaseRoles.Application"/> is what the API connects as.
 /// </summary>
 public sealed class PostgresServerFixture : IAsyncLifetime
 {
@@ -17,6 +19,9 @@ public sealed class PostgresServerFixture : IAsyncLifetime
     public const string Image = "postgres:18-alpine";
 
     public const string TemplateDatabaseName = "observability_template";
+
+    /// <summary>Password of the application role inside the throwaway test container. Not a real credential.</summary>
+    public const string ApplicationRolePassword = "integration-only-app-password";
 
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image).Build();
 
@@ -26,6 +31,9 @@ public sealed class PostgresServerFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
+
+        // Roles are cluster-wide, and the initial migration grants to this one, so it must exist first.
+        await ExecuteOnServerAsync($"CREATE ROLE {DatabaseRoles.Application} LOGIN PASSWORD '{ApplicationRolePassword}'");
         await ExecuteOnServerAsync($"CREATE DATABASE \"{TemplateDatabaseName}\"");
 
         // No pooling: a pooled idle connection to the template would block every clone.
@@ -52,7 +60,7 @@ public sealed class PostgresServerFixture : IAsyncLifetime
             _cloneLock.Release();
         }
 
-        return new TestDatabase(this, name, ConnectionStringFor(name));
+        return new TestDatabase(this, name);
     }
 
     /// <summary>Creates an empty database (no migrations applied), for migration tests. Dispose it to drop it.</summary>
@@ -60,10 +68,13 @@ public sealed class PostgresServerFixture : IAsyncLifetime
     {
         var name = NewDatabaseName();
         await ExecuteOnServerAsync($"CREATE DATABASE \"{name}\"", cancellationToken);
-        return new TestDatabase(this, name, ConnectionStringFor(name));
+        return new TestDatabase(this, name);
     }
 
-    /// <summary>Connection string for any database on this server, with the container's credentials.</summary>
+    /// <summary>
+    /// Connection string for any database on this server, as the container's superuser: the schema owner, which
+    /// applies migrations (<c>ConnectionStrings:PlatformMigrations</c>).
+    /// </summary>
     public string ConnectionStringFor(string database, bool pooling = true) =>
         new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
         {
@@ -71,8 +82,19 @@ public sealed class PostgresServerFixture : IAsyncLifetime
             Pooling = pooling,
         }.ConnectionString;
 
-    public static PlatformDbContext CreateDbContext(string connectionString) =>
-        new(new DbContextOptionsBuilder<PlatformDbContext>().UseNpgsql(connectionString).Options);
+    /// <summary>
+    /// Connection string for any database on this server, as the least-privilege application role
+    /// (<c>ConnectionStrings:Platform</c>).
+    /// </summary>
+    public string ApplicationConnectionStringFor(string database) =>
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Database = database,
+            Username = DatabaseRoles.Application,
+            Password = ApplicationRolePassword,
+        }.ConnectionString;
+
+    public static PlatformDbContext CreateDbContext(string connectionString) => PlatformDbContextFactory.Create(connectionString);
 
     internal Task DropDatabaseAsync(string name) =>
         ExecuteOnServerAsync($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)");

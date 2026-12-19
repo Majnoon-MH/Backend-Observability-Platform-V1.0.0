@@ -5,7 +5,8 @@
     1. Points git at the versioned hooks (docs-sync pre-push hook).
     2. Restores the local .NET tools (ReportGenerator, dotnet-ef).
     3. Creates properties/docker/.env with random development passwords (kept if it exists).
-    4. Stores the API's connection string in user-secrets, so `dotnet run` on the host reaches the Compose database.
+    4. Stores the API's connection strings in user-secrets, so `dotnet run` on the host reaches the Compose database:
+       the application role for the API and the schema owner for migrations (D-030).
 #>
 param(
     [switch]$SkipUserSecrets
@@ -32,8 +33,12 @@ if ($SkipUserSecrets) {
 else {
     Write-Host '4/4 API user-secrets'
     $envValues = Read-DevEnvFile
-    $connection = 'Host=localhost;Port={0};Database=observability;Username=observability;Password={1}' -f $envValues['POSTGRES_PORT'], $envValues['PLATFORM_DB_PASSWORD']
-    Invoke-Native dotnet @('user-secrets', 'set', 'ConnectionStrings:Platform', $connection, '--project', (Join-Path $RepoRoot 'src/ObservabilityPlatform.Api')) -Secrets @($envValues['PLATFORM_DB_PASSWORD'])
+    $apiProject = Join-Path $RepoRoot 'src/ObservabilityPlatform.Api'
+    $template = 'Host=localhost;Port={0};Database=observability;Username={1};Password={2}'
+    $application = $template -f $envValues['POSTGRES_PORT'], 'observability_app', $envValues['PLATFORM_APP_DB_PASSWORD']
+    $owner = $template -f $envValues['POSTGRES_PORT'], 'observability', $envValues['PLATFORM_DB_PASSWORD']
+    Invoke-Native dotnet @('user-secrets', 'set', 'ConnectionStrings:Platform', $application, '--project', $apiProject) -Secrets @($envValues['PLATFORM_APP_DB_PASSWORD'])
+    Invoke-Native dotnet @('user-secrets', 'set', 'ConnectionStrings:PlatformMigrations', $owner, '--project', $apiProject) -Secrets @($envValues['PLATFORM_DB_PASSWORD'])
 }
 
 & docker info --format '{{.ServerVersion}}' *> $null
