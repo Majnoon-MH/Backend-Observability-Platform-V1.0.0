@@ -12,10 +12,10 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 4, Event collection (ingestion) (⬜ next) |
-| **Branch** | `step/04-ingestion` (create it from `main`) |
-| **Last checkpoint** | CP-03 (2026-12-19, tag `cp-03`, local only) |
-| **Next action** | Start Step 4 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG session 4): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers. |
+| **Step** | 5, Event investigation (search and details) (⬜ next) |
+| **Branch** | `step/05-event-search` (create it from `main`) |
+| **Last checkpoint** | CP-04 (2026-12-19, tag `cp-04`, local only) |
+| **Next action** | Start Step 5 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG session 4): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers; build the API image once before E2E (IS-020) and write long runs to a log file (IS-023). |
 | **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432. On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
 
 ---
@@ -28,7 +28,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ✅ | CP-01 |
 | 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ✅ | CP-02 |
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ✅ | CP-03 |
-| 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
+| 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ✅ | CP-04 |
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ⬜ | CP-05 |
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ⬜ | CP-06 |
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ⬜ | CP-07 |
@@ -168,22 +168,23 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/04-ingestion` · **Spec:** F1, F2, S4, S6, Workflow A · **Acceptance:** AC-01, AC-02, AC-03, AC-04, AC-20
 
 **Tasks**
-- [ ] Contract `POST /api/v1/ingest/events`: 1–500 events; response with `received`, `accepted`, `duplicates`, `rejected` and one result per event (status, errors, warnings)
-- [ ] Request limits: body size, JSON depth, field lengths, attribute rules, `occurredAt` window (ARCHITECTURE §9.5)
-- [ ] Per-event validation that collects every reason; partial acceptance
-- [ ] Sanitization pipeline: attribute key denylist and optional allowlist, secret detectors (JWT, bearer/basic credentials, private keys, access-key formats, our `obs_` keys, connection-string passwords, Luhn-valid card numbers), email masking, redaction counter
-- [ ] Endpoint normalization and fingerprint computed at ingestion
-- [ ] Idempotent bulk persistence: `unnest` insert sorted by `eventId` with `ON CONFLICT DO NOTHING`; duplicates inside a batch; source identity taken only from the credential; transaction retry on `40P01`/`40001`
-- [ ] Per-source rate limiting (`429` + `Retry-After`)
-- [ ] OpenAPI: `Bearer` and `ApiKey` security schemes, with each operation's scheme and permission in the document (so Scalar and generated clients know how to call it)
+- [x] Contract `POST /api/v1/ingest/events`: 1–500 events; response with `received`, `accepted`, `duplicates`, `rejected` and one result per event (status, errors, warnings) (D-042)
+- [x] Request limits: body size, JSON depth, field lengths, attribute rules, `occurredAt` window (ARCHITECTURE §9.5, D-044)
+- [x] Per-event validation that collects every reason; partial acceptance
+- [x] Sanitization pipeline: attribute key denylist and optional allowlist, secret detectors (JWT, bearer/basic credentials, private keys, access-key formats, our `obs_` keys, connection-string passwords, Luhn-valid card numbers), email masking, redaction counter (D-043)
+- [x] Endpoint normalization and fingerprint computed at ingestion
+- [x] Idempotent bulk persistence: `unnest` insert sorted by `eventId` with `ON CONFLICT DO NOTHING`; duplicates inside a batch; source identity taken only from the credential; transaction retry on `40P01`/`40001` (D-046)
+- [x] Per-source rate limiting (`429` + `Retry-After`) (D-045)
+- [x] OpenAPI: `Bearer` and `ApiKey` security schemes, with each operation's scheme and permission in the document (so Scalar and generated clients know how to call it) (D-047)
 
 **Tests:** unit (every validator branch, property-based sanitizer tests with canaries, normalization) · integration (bulk insert, duplicates including concurrent retries, a 500-event batch) · functional (mixed batch, 500 vs 501 events, `413`, `401` for unknown/disabled/revoked keys, `429`, a source field in the payload is ignored, **secrets never stored or returned**) · E2E (Workflow A).
 
-**Checkpoint CP-04**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-04**: ✅ reached
+- Date: 2026-12-19 · Tag: `cp-04` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,144/1,144 · integration 108/108 · functional 205/205 (the authorization matrix now has 100 cases: 10 endpoints × 10 callers, with ingestion and a "source with an API key" caller) · e2e 27/27 (production image + Keycloak: Workflow A, a person's token refused for ingestion, Kestrel refusing bodies over 5 MiB and 64 KiB sent without a length) · smoke 5/5 against a fresh Compose stack, including the ingestion round trip with a smoke key created for it. The sign-in, realm and ingestion E2E classes also pass against the Compose stack (24/24).
+- Coverage: overall line 99.93% / branch 98.45% (gates 85/80) · critical Ingestion 100.00% / 98.35% · Domain 100.00% / 99.65% · Identity and access 100.00% / 96.75% · Audit writer 99.48% / 97.62% (gates 95/90). Uncovered ingestion branches are defensive: a domain error without a target, a JSON number that can't be read as a double, base64 that fails to decode after the pattern matched, and compiler-generated `await` branches.
+- Exit criteria checked: a mixed submission stores only the valid events and explains every rejected one; 500 events are accepted and 501 refused; a resubmission and concurrent submissions store each event once; the source comes only from the key (payload `source*` fields ignored with a warning); nine kinds of fake secrets never reach any table, the response or a log line; bodies over the limit are refused with `413` with or without a declared length; the 3rd request of a 2-token bucket gets `429` with `Retry-After` and is audited as `security.rate_limited`, while other sources continue; the OpenAPI document declares both schemes and each operation's permission and MFA rule.
+- Notes: D-042 to D-047 were decided by Claude with the Recommended options (the user's standing instruction). IS-021 to IS-024 were logged. Contract: `POST /api/v1/ingest/events` is real (hand-off §13); new security action `security.rate_limited`. Exception events stored from now until Step 6 have no incident (Step 6 task list). The local Compose database now holds a source named `Smoke checks …` with one smoke event (environment `smoke`).
 
 ---
 
@@ -213,7 +214,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/06-incidents` · **Spec:** F4, F5, Workflows B and C, rules 1–5 · **Acceptance:** AC-09, AC-10, AC-11, AC-12, AC-21
 
 **Tasks**
-- [ ] Incident upsert inside the ingestion transaction: only newly stored events count; first/last seen; highest severity; upserts ordered by key; events linked to the incident
+- [ ] Incident upsert inside the ingestion transaction (`EventStore`, where the Step 4 comment marks it): only newly stored events count; first/last seen; highest severity; upserts ordered by key; events linked to the incident. Exception events stored between CP-04 and CP-06 have no incident; decide whether a one-off backfill is needed (none in production yet)
 - [ ] Since-review tracking (`lastReviewedAt`, `occurrencesSinceReview`) per D-002
 - [ ] `GET /api/v1/incidents` (filters: status, severity, source, endpoint, last-seen period; sort by last seen or by occurrences; paging), `GET /incidents/{id}`, `GET /incidents/{id}/events`
 - [ ] `POST /api/v1/incidents/{id}/status-changes` with `expectedVersion` (`409` on conflict), transition rules (`409 invalid-status-transition`), and history plus audit written in the same transaction

@@ -206,13 +206,14 @@ sequenceDiagram
 ```
 
 **Rules**
-- The batch is checked as a whole first. An empty batch, more than 500 events, malformed JSON or an oversized body rejects the **whole request** (`400` or `413`). After that, every event is judged on its own, and one invalid event never affects the others (F1).
-- Idempotency (D-011): a duplicate, whether already stored or repeated inside the batch, is reported as `duplicate` and counts as accepted.
+- The batch is checked as a whole first. An empty batch, more than 500 events, malformed JSON, a body that isn't JSON or an oversized body rejects the **whole request** (`400`, `415` or `413`). After that, every event is judged on its own, and one invalid event never affects the others (F1, D-042).
+- Idempotency (D-011): a duplicate, whether already stored or repeated inside the batch, is reported as `Duplicate` and counts as accepted.
 - Only **newly stored** events change incident counters, so retries never inflate counts.
 - Deadlock safety (D-015): events are inserted in `eventId` order and incidents are upserted in key order. The whole transaction is retried on PostgreSQL deadlock or serialization errors (`40P01`, `40001`), which is safe because it is idempotent.
-- The source identity comes **only** from the authenticated key. A `source` field in the payload, if present, is ignored (F7: "One source must not be able to act as another").
+- The source identity comes **only** from the authenticated key. A `source`, `sourceId` or `sourceName` field in the payload is ignored with an `ignored` warning (F7: "One source must not be able to act as another").
+- Since CP-04 the events are stored without an incident; Step 6 adds the incident upsert (steps 6–7 of the diagram) to the same transaction.
 
-**Contract sketch** (finalized in Step 4):
+**Contract** (final since CP-04; D-042):
 
 ```jsonc
 // Request
@@ -247,13 +248,18 @@ sequenceDiagram
   "duplicates": 1,
   "rejected": 1,
   "results": [
-    { "index": 0, "eventId": "9f1c…", "status": "accepted", "warnings": [] },
-    { "index": 1, "eventId": "77ab…", "status": "duplicate" },
-    { "index": 2, "eventId": null, "status": "rejected",
+    { "index": 0, "eventId": "9f1c…", "status": "Accepted",
+      "warnings": [ { "field": "message", "code": "redacted", "message": "1 value that looked like a secret or personal data was replaced." } ] },
+    { "index": 1, "eventId": "77ab…", "status": "Duplicate" },
+    { "index": 2, "eventId": null, "status": "Rejected",
       "errors": [ { "field": "eventId", "code": "required", "message": "eventId is required." } ] }
   ]
 }
 ```
+
+- `status` is `Accepted`, `Duplicate` or `Rejected`; `errors` and `warnings` are left out when empty. `eventId` is echoed when it was valid.
+- Error codes: `required`, `invalid-type`, `invalid-value`. Warning codes: `redacted` (a value was replaced), `ignored` (a `source*` field), `not-allowed` (attribute not on the allowlist, dropped), `unrecognized` (unknown `errorCategory`, stored as `Other`). `field` is the JSON path, such as `exception.message` or `attributes.db_password`.
+- Field names match ignoring case; a field given twice is an error; other unknown fields are ignored. `occurredAt` needs an explicit offset (`Z` or `±hh:mm`).
 
 ### 7.2 Incident fingerprint (F4, D-014)
 
@@ -370,7 +376,7 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 - An out-of-scope or nonexistent ID returns `404` (no existence oracle). A `sourceId` filter value outside the scope returns `400` with the same message used for unknown sources.
 
 ### 9.4 Sensitive data (S4, D-016)
-- **Before storing:** attribute policy (count and size limits, scalar values only, denylisted key names redacted, optional allowlist), then pattern-based secret redaction in all free text, then endpoint normalization (which strips query strings).
+- **Before storing (D-043):** attribute policy (count and size limits, scalar values only, sensitive names keep the attribute with the value `[REDACTED:attribute]`, optional allowlist), endpoint normalization (which strips query strings), then secret redaction in every free-text field. Detectors, in priority order: PEM private keys, JWTs, platform `obs_` keys, access-key formats (AWS, GitHub, Slack, Google, Stripe, OpenAI/Anthropic, npm), `Authorization`/`Cookie` headers, bearer and basic credentials, URL passwords, `password=`-style assignments, Luhn-valid card numbers, e-mail local parts (masked as `***`). Replacements are `[REDACTED:<kind>]`; redaction is idempotent; `events.redaction_count` counts replaced values.
 - **At read time:** `exception.message` and `exception.stackTrace` are returned only with `events.read-exception-details`. Errors shown to callers never contain internal details.
 
 ### 9.5 Abuse protection (S6)
@@ -378,22 +384,22 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | Limit | Default (configurable) |
 |---|---|
 | Events per batch | 500 (spec) |
-| Request body: ingestion / other endpoints | 5 MiB / 64 KiB |
+| Request body: ingestion / other endpoints | 5 MiB / 64 KiB, checked on `Content-Length` and while reading (D-044) |
 | JSON max depth | 16 |
 | `message`, `exception.message` | 4,000 characters each |
 | `exception.stackTrace` | 32,000 characters |
 | `attributes` | at most 32 keys; key ≤ 64 chars `[A-Za-z0-9_.-]`; value ≤ 1,000 chars; strings, numbers and booleans, stored as text (D-032) |
 | `eventId` / `correlationId` / `environment` | ≤ 64 chars `[A-Za-z0-9._:-]` / ≤ 128 visible ASCII chars / ≤ 32 chars `[a-z0-9._-]` (lowercased) |
 | `endpoint` | ≤ 2,048 chars as sent, ≤ 300 after normalization (§7.3) |
-| `occurredAt` window | at most 5 min in the future, at most 7 days in the past |
-| Ingestion rate per source | token bucket: 20 requests/s, burst 40 |
+| `occurredAt` window | at most 5 min in the future, at most 7 days in the past (`Ingestion:MaxFutureSkew`, `Ingestion:MaxAge`) |
+| Ingestion rate per source | token bucket: 20 requests/s, burst 40, after authentication (D-045) |
 | Query rate per user | token bucket: 10 requests/s, burst 20 |
 | Paging depth | `page × pageSize ≤ 10,000` |
 
 ### 9.6 Audit and security events (F8, S9)
-- **Audited actions** (`audit_log.action`): `incident.status_changed`, `source.registered`, `source.disabled`, `source.enabled`, `source.revoked`, `source.key_created`, `source.key_revoked`, `user.provisioned`, `user.roles_changed`, `user.source_access_changed`, `user.disabled`, `user.enabled`, `bootstrap.super_administrator_applied`, `security.authentication_failed`, `security.access_denied`, `security.mfa_required`.
+- **Audited actions** (`audit_log.action`): `incident.status_changed`, `source.registered`, `source.disabled`, `source.enabled`, `source.revoked`, `source.key_created`, `source.key_revoked`, `user.provisioned`, `user.roles_changed`, `user.source_access_changed`, `user.disabled`, `user.enabled`, `bootstrap.super_administrator_applied`, `security.authentication_failed`, `security.access_denied`, `security.mfa_required`, `security.rate_limited`.
 - Security failures are **aggregated in memory** per minute and per group (action, actor or presented key ID, target endpoint, reason, client IP) before they are written, so a flood of bad credentials can't become a flood of database writes (D-040). One row per group carries `occurrence_count`, the first time and the first correlation ID. At most 5,000 groups a minute are kept; the rest of that minute go into one anonymous overflow row per action. A hosted service writes finished minutes every 10 s and everything at shutdown, and keeps the data in memory if a write fails.
-- Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`. The target of a denial is the endpoint as `METHOD /route/template`.
+- Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`; rate limiting: `rate limit exceeded` (actor: the source). The target of a denial is the endpoint as `METHOD /route/template`.
 - Audit and security records never contain tokens, API keys, secrets or raw payloads. Tests enforce this.
 - Sign-in failures at the identity provider live in Keycloak's event log (see P-005).
 

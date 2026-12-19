@@ -83,3 +83,37 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 
 - Refused requests are written to `audit_log` by a background service every 10 seconds, one row per minute and group with `occurrence_count`, and everything left at shutdown. A crash can lose the counts of the last minute or so; the audit of changes is not affected.
 - Warning `111` ("Writing security audit rows or key usage failed") means the database refused the write; the data stays in memory and the next run retries.
+
+## 3. Event ingestion
+
+### 3.1 Limits and settings (ARCHITECTURE §9.5)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RequestLimits:MaxBodyBytes` | `65536` | Largest request body for every endpoint without its own limit (D-044) |
+| `RequestLimits:MaxIngestionBodyBytes` | `5242880` | Largest body for `POST /api/v1/ingest/events` |
+| `RateLimits:Ingestion:TokenLimit` | `40` | Burst per source (D-045) |
+| `RateLimits:Ingestion:TokensPerPeriod` | `20` | Requests a source gets back every period |
+| `RateLimits:Ingestion:ReplenishmentPeriod` | `00:00:01` | The period (at most one day) |
+| `Ingestion:MaxFutureSkew` | `00:05:00` | How far in the future `occurredAt` may be (0 to 1 day) |
+| `Ingestion:MaxAge` | `7.00:00:00` | How far in the past `occurredAt` may be (up to 366 days) |
+| `Ingestion:SensitiveAttributeNames:N` | none | Extra attribute names whose values are always redacted (matched by part, ignoring case and `_ - .`) |
+| `Ingestion:AllowedAttributeNames:N` | none | When set, only these attributes are stored; the others are dropped with a warning |
+
+- Body sizes must be between 1 KiB and 100 MiB. The API refuses to start with an invalid value in any of these sections.
+- Rate limits are counted per API instance. With several instances behind a load balancer, a source gets that many requests per instance.
+- Behind a reverse proxy, keep the proxy's own body limit at least `MaxIngestionBodyBytes`, or sources get the proxy's error instead of the API's `413`.
+
+### 3.2 Logs
+
+- Information `1010`, one line per submission: the source ID and the counts (received, accepted, duplicates, rejected). Payloads, event IDs and keys are never logged.
+- Warning `120`: a deadlock or serialization failure aborted the insert, and it is being retried (at most 3 attempts). Occasional lines are harmless; many mean heavy contention on the same events.
+- Rate-limited requests are recorded as `security.rate_limited` in the audit log (§2.3), one row per source and minute.
+
+### 3.3 Smoke source
+
+The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set aside for it:
+1. Register a source named, for example, `Smoke checks`, and create a key for it (shown once).
+2. Give the key to the smoke run as `SMOKE_INGEST_KEY` (with `SMOKE_BASE_URL`). Each run stores one event in environment `smoke`.
+3. Without `SMOKE_INGEST_KEY`, that test is skipped and the smoke run stays read-only.
+
