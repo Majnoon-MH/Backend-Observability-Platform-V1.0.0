@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The HTTP host: endpoints, authentication/authorization, middleware, OpenAPI. -->
+  <PropertyGroup>
+    <UserSecretsId>observability-platform-api</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ObservabilityPlatform.Application\ObservabilityPlatform.Application.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Infrastructure\ObservabilityPlatform.Infrastructure.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Contracts\ObservabilityPlatform.Contracts.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ObservabilityPlatform.UnitTests" />
+    <InternalsVisibleTo Include="ObservabilityPlatform.FunctionalTests" />
+  </ItemGroup>
+</Project>

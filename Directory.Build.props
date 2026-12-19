@@ -1,0 +1,4 @@
+<Project>
+  <!-- Thin entry point. All shared build settings live in properties/build/ (decision D-004). -->
+  <Import Project="$(MSBuildThisFileDirectory)properties/build/Common.props" />
+</Project>

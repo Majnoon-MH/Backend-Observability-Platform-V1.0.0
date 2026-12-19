@@ -1,0 +1,33 @@
+{
+  "$comment": "Coverage gates (docs/TESTING.md section 3), enforced by properties/scripts/coverage.ps1 on the merged unit + integration + functional report. Patterns match full class names (PowerShell -like). A module with no code yet is reported as n/a; the gate applies automatically as soon as matching classes exist.",
+  "overall": {
+    "line": 85,
+    "branch": 80
+  },
+  "critical": {
+    "line": 95,
+    "branch": 90,
+    "modules": [
+      {
+        "name": "Domain (status machine, fingerprint, endpoint normalization, value objects)",
+        "classes": [ "ObservabilityPlatform.Domain.*" ]
+      },
+      {
+        "name": "Ingestion (validation, sanitization, idempotent bulk writer, incident upsert)",
+        "classes": [ "ObservabilityPlatform.Application.Ingestion.*", "ObservabilityPlatform.Infrastructure.Ingestion.*" ]
+      },
+      {
+        "name": "Incidents (status changes, since-review tracking)",
+        "classes": [ "ObservabilityPlatform.Application.Incidents.*", "ObservabilityPlatform.Infrastructure.Incidents.*" ]
+      },
+      {
+        "name": "Identity and access (permissions, policies, MFA, source scope, user status, API keys)",
+        "classes": [ "ObservabilityPlatform.Application.Identity.*", "ObservabilityPlatform.Infrastructure.Identity.*", "ObservabilityPlatform.Api.Identity.*" ]
+      },
+      {
+        "name": "Audit writer",
+        "classes": [ "ObservabilityPlatform.Application.Audit.*", "ObservabilityPlatform.Infrastructure.Audit.*" ]
+      }
+    ]
+  }
+}

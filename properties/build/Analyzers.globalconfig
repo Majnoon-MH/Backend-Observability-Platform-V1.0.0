@@ -1,0 +1,25 @@
+# Analyzer severities for all projects (AnalysisLevel = latest-recommended, warnings are errors).
+# Editor/formatting preferences live in the root .editorconfig. Every relaxation below states why.
+is_global = true
+
+# --- Code style rules enforced at build time (EnforceCodeStyleInBuild) ---
+# Unnecessary using directives
+dotnet_diagnostic.IDE0005.severity = warning
+# Braces required
+dotnet_diagnostic.IDE0011.severity = warning
+# Accessibility modifiers required
+dotnet_diagnostic.IDE0040.severity = warning
+# Using directives outside namespaces
+dotnet_diagnostic.IDE0065.severity = warning
+# File-scoped namespaces
+dotnet_diagnostic.IDE0161.severity = warning
+# Naming rules from .editorconfig
+dotnet_diagnostic.IDE1006.severity = warning
+
+# --- .NET analyzer relaxations ---
+# CA1515 'make public types internal': the layered assemblies (D-006) must expose public types to each other.
+dotnet_diagnostic.CA1515.severity = none
+# CA2007 ConfigureAwait: ASP.NET Core has no SynchronizationContext; the call adds noise without benefit.
+dotnet_diagnostic.CA2007.severity = none
+# CA1848 LoggerMessage delegates: required on hot paths by convention (source-generated [LoggerMessage]), not enforced everywhere.
+dotnet_diagnostic.CA1848.severity = suggestion

@@ -1,0 +1,12 @@
+# Extra analyzer relaxations for test projects and the shared test kit only.
+# Keys must not repeat keys from Analyzers.globalconfig (duplicate global keys are a build error).
+is_global = true
+
+# CA1707: test names use underscores by convention: Subject_Scenario_ExpectedOutcome.
+dotnet_diagnostic.CA1707.severity = none
+# CA2234 / CA1054 / CA1056: tests pass relative URLs as strings to HttpClient for readability.
+dotnet_diagnostic.CA2234.severity = none
+dotnet_diagnostic.CA1054.severity = none
+dotnet_diagnostic.CA1056.severity = none
+# CA1861: inline constant arrays in test data are clearer than static fields.
+dotnet_diagnostic.CA1861.severity = none

@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Settings for every test project (project name ends with "Tests"). See docs/TESTING.md.
+    Test projects are Microsoft.Testing.Platform (MTP v2) executables; global.json switches `dotnet test`
+    to MTP mode (IS-005). Coverage comes from coverlet.MTP, which properties/scripts/coverage.ps1 turns on
+    per run with its command-line options.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="coverlet.MTP" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+</Project>

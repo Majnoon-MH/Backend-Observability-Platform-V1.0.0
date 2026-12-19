@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    E2E tier: the real container image, Keycloak and PostgreSQL on a Docker network (Testcontainers).
+    Runs out of process, so it references no production project. Docker must be running.
+  -->
+  <ItemGroup>
+    <PackageReference Include="Testcontainers" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Keycloak" />
+  </ItemGroup>
+</Project>

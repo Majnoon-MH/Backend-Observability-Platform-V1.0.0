@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tier + architecture tests (TESTING.md section 2). Nothing external: no Docker, no network. -->
+  <ItemGroup>
+    <PackageReference Include="TngTech.ArchUnitNET" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Domain\ObservabilityPlatform.Domain.csproj" />
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Contracts\ObservabilityPlatform.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Application\ObservabilityPlatform.Application.csproj" />
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Infrastructure\ObservabilityPlatform.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Api\ObservabilityPlatform.Api.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Testing\ObservabilityPlatform.Testing.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Integration tier: persistence against real PostgreSQL (Testcontainers). Docker must be running. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ObservabilityPlatform.Infrastructure\ObservabilityPlatform.Infrastructure.csproj" />
+    <ProjectReference Include="..\ObservabilityPlatform.Testing\ObservabilityPlatform.Testing.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Smoke tier: a few safe checks against ANY running environment (TESTING.md section 2.1).
+    Configured with SMOKE_BASE_URL; the tests are skipped when it isn't set. References no production project.
+  -->
+</Project>

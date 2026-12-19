@@ -1,0 +1,44 @@
+using ObservabilityPlatform.Api.Cors;
+using ObservabilityPlatform.Api.ErrorHandling;
+using ObservabilityPlatform.Api.Health;
+using ObservabilityPlatform.Api.Middleware;
+using ObservabilityPlatform.Api.OpenApi;
+using ObservabilityPlatform.Api.Telemetry;
+using ObservabilityPlatform.Infrastructure;
+
+namespace ObservabilityPlatform.Api.Hosting;
+
+/// <summary>Composition root of the API host. Every setting is read through options so tests can override it.</summary>
+public static class PlatformApiExtensions
+{
+    public static WebApplicationBuilder AddPlatformApi(this WebApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Logging.AddPlatformLogging(builder.Environment);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.ConfigureHttpJsonOptions(options => JsonConventions.Apply(options.SerializerOptions));
+        builder.Services.AddPlatformErrorHandling();
+        builder.Services.AddPlatformCors(builder.Configuration);
+        builder.Services.AddPlatformOpenApi(builder.Configuration);
+        builder.Services.AddPlatformTelemetry(builder.Configuration);
+        builder.Services.AddPlatformInfrastructure(builder.Configuration);
+        return builder;
+    }
+
+    public static WebApplication UsePlatformApi(this WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        // Outermost first: every response (including errors) gets a correlation ID and security headers.
+        app.UseMiddleware<CorrelationIdMiddleware>();
+        app.UseMiddleware<SecurityHeadersMiddleware>();
+        app.UseExceptionHandler();
+        app.UseStatusCodePages();
+        app.UseCors();
+
+        app.MapPlatformHealthChecks();
+        app.MapPlatformOpenApi();
+        return app;
+    }
+}
