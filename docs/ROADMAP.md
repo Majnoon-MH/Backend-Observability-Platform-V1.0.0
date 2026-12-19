@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 0, Foundations (🟨 waiting for user approval of this roadmap) |
-| **Branch** | `main` (bootstrap commit) |
-| **Last checkpoint** | none |
-| **Next action** | 1) User reviews and approves ROADMAP.md, then write `docs/hand-off.md` and reach CP-00. 2) User provides the git remote URL, then `git remote add origin <url>` and push `main` and the tags. 3) Start Step 1 on branch `step/01-scaffold`. |
-| **Blockers** | IS-002: no git remote yet (blocks cross-PC continuation). IS-001: Docker engine stopped on PC `MEH-D` (blocks container-based tests from Step 1). |
+| **Step** | 1, Solution scaffold and engineering baseline (🟨 in progress) |
+| **Branch** | `step/01-scaffold` |
+| **Last checkpoint** | CP-00 (2026-12-19, tag `cp-00`, local only) |
+| **Next action** | Work through the Step 1 task list from the top. Docker must be running for the integration, functional and E2E tiers. |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. |
 
 ---
 
@@ -24,8 +24,8 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | Step | Name | Spec coverage | Size | Status | Checkpoint |
 |---|---|---|---|---|---|
-| 0 | Foundations: decisions, docs, project memory | All (planning) | S | 🟨 | CP-00 |
-| 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | ⬜ | CP-01 |
+| 0 | Foundations: decisions, docs, project memory | All (planning) | S | ✅ | CP-00 |
+| 1 | Solution scaffold and engineering baseline | Goal 8, test tiers | L | 🟨 | CP-01 |
 | 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ⬜ | CP-02 |
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ⬜ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ⬜ | CP-04 |
@@ -49,7 +49,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 3. All existing test tiers are green: unit, integration, functional, plus E2E and smoke once they exist.
 4. Coverage gates are met (TESTING.md §3), and the numbers are recorded in the step's checkpoint block.
 5. Docs are synced: this file (tasks, checkpoint block, ▶ Current position), [SESSION-LOG.md](SESSION-LOG.md), [infra-issues.md](infra-issues.md), plus DECISIONS, ARCHITECTURE, TESTING and `hand-off.md` if they changed.
-6. The step branch is merged to `main` with `--no-ff`, tagged `cp-NN`, and pushed together with the tags (exact commands in [CONVENTIONS.md](CONVENTIONS.md#4-checkpoint-procedure)).
+6. The step branch is merged to `main` with `--no-ff`, tagged `cp-NN`, and pushed together with the tags (exact commands in [CONVENTIONS.md](CONVENTIONS.md#4-checkpoint-procedure)). *Until the GitHub remote exists (D-028, IS-002), only merge and tag locally. The push happens once the remote is added.*
 
 **Resuming on another PC:** `git pull` → read `CLAUDE.md` → **▶ Current position** above → open issues in `infra-issues.md` → latest `SESSION-LOG.md` entry → continue with "Next action".
 
@@ -68,15 +68,16 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [x] Issue log `docs/infra-issues.md` and session journal `docs/SESSION-LOG.md`
 - [x] `CLAUDE.md` (via `/init`) and docs index `docs/README.md`
 - [x] `git init`, `.gitignore`, `.gitattributes`, docs-sync `pre-push` hook in `properties/git-hooks/`
-- [ ] **User approves this roadmap** ← gate
-- [ ] `docs/hand-off.md` for the front-end agent (only **after** approval)
-- [ ] Remote configured and `main` pushed with tag `cp-00` (needs URL: IS-002)
+- [x] **User approves this roadmap** ← gate (approved 2026-12-19)
+- [x] `docs/hand-off.md` for the front-end agent (written after approval)
+- [x] ~~Remote configured and pushed~~ → **deferred by the user** (2026-12-19): stay local, push to GitHub later (D-028, IS-002)
 
-**Exit criteria:** roadmap approved, `hand-off.md` committed, pushed to the remote.
+**Exit criteria:** roadmap approved, `hand-off.md` committed, merged and tagged locally (push deferred).
 
-**Checkpoint CP-00**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Notes: —
+**Checkpoint CP-00**: ✅ reached
+- Date: 2026-12-19 · Tag: `cp-00` (local)
+- Verification: docs complete; docs-sync hook verified in 6 scenarios (see SESSION-LOG, session 1); no code yet, so no test tiers.
+- Notes: The user approved the roadmap and chose local-only for now (GitHub later). Docker Desktop was started by the user (IS-001 fixed). New pending decision P-007 (front-end repository location) is recorded for the front-end start.
 
 ---
 
@@ -85,18 +86,18 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/01-scaffold` · **Goal:** a building, testable, runnable skeleton with every test tier and the coverage gate wired up, so that from here on every feature arrives with its tests.
 
 **Tasks**
-- [ ] `global.json` (SDK 10.0.405, `rollForward: latestFeature`), `.editorconfig`, root `Directory.Build.props` → `properties/build/*.props` (nullable, warnings as errors, analyzers at `latest-recommended`, deterministic build, NuGet audit as error), central package management
+- [ ] `global.json` (minimum SDK 10.0.100, `rollForward: latestFeature`; D-005 amendment), `.editorconfig`, root `Directory.Build.props` → `properties/build/*.props` (nullable, warnings as errors, analyzers at `latest-recommended`, deterministic build, NuGet audit as error), central package management, `.config/dotnet-tools.json`, `.dockerignore`
 - [ ] `ObservabilityPlatform.slnx` with `src/` projects Domain, Application, Infrastructure, Contracts, Api and `tests/` projects Testing, UnitTests, IntegrationTests, FunctionalTests, E2ETests, SmokeTests
-- [ ] API host baseline: Minimal APIs, ProblemDetails + global exception handler, OpenAPI document + Scalar (Development), `/health/live` and `/health/ready`, JSON conventions, JSON console logging, correlation-ID middleware, security headers, options validated on start, `TimeProvider`
-- [ ] Infrastructure baseline: EF Core + Npgsql registration, empty `DbContext`, migrations setup, connection resiliency
-- [ ] Dockerfile (multi-stage, non-root, chiseled) and `properties/docker/compose.yaml` (PostgreSQL 18, Keycloak, API) with `.env.example`
-- [ ] Keycloak realm `observability` (import JSON): API audience, public front-end client (Auth Code + PKCE), test users for each role, OTP required for admin groups, short token lifetime, events enabled
-- [ ] Test kit: PostgreSQL template-database fixture, `WebApplicationFactory` base with test JWT issuer, builders, canary secrets
+- [ ] API host baseline: Minimal APIs, ProblemDetails (`type` URN + `code`) + global exception handler, OpenAPI document + Scalar (configurable, on in Development), `/health/live` and `/health/ready`, JSON conventions, JSON console logging, OpenTelemetry (optional OTLP), correlation-ID middleware, security headers, CORS allowlist (`Cors:AllowedOrigins`), options validated on start, `TimeProvider`
+- [ ] Infrastructure baseline: EF Core + Npgsql registration, empty `PlatformDbContext`, design-time factory, migrate-on-startup option, readiness check against the database
+- [ ] Dockerfile (multi-stage, non-root, chiseled) and `properties/docker/compose.yaml` (PostgreSQL 18, Keycloak, API), with `.env.example` and user-secrets for running the API on the host
+- [ ] Keycloak realm `observability`, dev-only import JSON: API audience mapper, public front-end client (Auth Code + PKCE S256), E2E client with direct grants, test users for each role, short token lifetime, brute-force protection, events enabled. *(OTP for admins and MFA tests are in Step 3.)*
+- [ ] Test kit: shared PostgreSQL container with a migrated template database cloned per test class, `WebApplicationFactory` base. *(The test JWT issuer comes in Step 3 with authentication.)*
 - [ ] **One green test in every tier** (unit, integration, functional, E2E, smoke) to prove the wiring
 - [ ] Architecture tests (dependency rule)
 - [ ] Coverage pipeline: coverlet → ReportGenerator merge → `properties/scripts/coverage.ps1` with `properties/testing/coverage-thresholds.json`
-- [ ] Scripts in `properties/scripts/`: `setup-dev.ps1` (hooks path, tool restore), `build.ps1`, `test.ps1 -Tier …`, `smoke.ps1`
-- [ ] CI pipeline for the chosen remote host (P-004): build, unit, integration, functional with coverage gate, E2E, vulnerability audit
+- [ ] Scripts in `properties/scripts/`: `setup-dev.ps1` (hooks path, tool restore, `.env`, user-secrets), `build.ps1`, `test.ps1 -Tier …`, `coverage.ps1`, `smoke.ps1`
+- [ ] GitHub Actions CI (D-028): build, unit/integration/functional with coverage gate, E2E. *(Written now; the first run is verified when the GitHub remote exists, tracked in IS-002.)*
 - [ ] Update `CLAUDE.md` with the real commands
 
 **Exit criteria:** clean build; each tier has at least one green test; the coverage report is generated and the gate script fails and passes correctly; `docker compose up` gives `/health/ready = 200` and a working Keycloak sign-in.
@@ -137,7 +138,9 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/03-identity-access` · **Spec:** F7, S1, S2, S3, S5, S10, §5, Workflow D (sources) · **Acceptance:** AC-17, AC-18, AC-19 · **Pending decision:** P-002
 
 **Tasks**
-- [ ] JWT bearer authentication against Keycloak (issuer, audience, JWKS, lifetime, small clock skew)
+- [ ] JWT bearer authentication against Keycloak (issuer, audience, JWKS, lifetime, small clock skew), including the Docker issuer/back-channel setup (`KC_HOSTNAME` + metadata address)
+- [ ] Test kit: local test JWT issuer (RSA) that can mint any `sub`, `acr`/`amr` or expiry for functional tests
+- [ ] Keycloak realm: OTP required for the admin users and groups, `acr` level mapping for step-up; development seeding of platform roles for the dev test users
 - [ ] User provisioning on first valid request, with no roles (deny by default); disabled users blocked on every request; SuperAdministrator bootstrap from configuration (audited)
 - [ ] Permission policies for every endpoint, a fallback policy that denies everything else, an MFA requirement (`acr`/`amr`) for 🔐 permissions, and a source-scope helper used by all queries and commands
 - [ ] `GET /api/v1/me`: profile, roles, effective permissions, source scope
@@ -267,7 +270,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Tasks**
 - [ ] `docs/DATA-RETENTION.md`: retention per data type (events, incidents, audit, security records), legal holds, how cleanup will be controlled (the policy is MVP; automated cleanup is P3)
 - [ ] Threat model (STRIDE) in `docs/THREAT-MODEL.md`, with mitigations implemented or logged as issues
-- [ ] HTTPS/HSTS and forwarded-headers guidance; CORS allowlist for the front-end origin; security headers; database TLS settings; secrets handling guidance
+- [ ] HTTPS/HSTS and forwarded-headers guidance; review of the CORS allowlist (the baseline exists since Step 1); security headers; database TLS settings; secrets handling guidance
 - [ ] Rate limits on query endpoints; request timeouts; paging-depth limits verified
 - [ ] Log hygiene verified (no tokens, keys or payloads in captured logs)
 - [ ] Dependency vulnerability gate in CI; optional container image scan

@@ -22,7 +22,7 @@ This folder is the project's **memory**. Everything needed to continue on anothe
 | [CONVENTIONS.md](CONVENTIONS.md) | Git workflow, checkpoint and session protocols, docs-sync rule, coding rules | The workflow changes |
 | [infra-issues.md](infra-issues.md) | **Every** bug and infra/environment problem | Found, status changed or fixed |
 | [SESSION-LOG.md](SESSION-LOG.md) | Journal of work sessions (newest first) | End of every session |
-| `hand-off.md` | Brief for the front-end agent | Created after ROADMAP approval; updated whenever the API contract changes |
+| [hand-off.md](hand-off.md) | Brief for the front-end agent (contract, auth, conventions, screens) | Every API contract change (its §13 change log); review §14 requests at session start |
 
 Planned later: `DATA-RETENTION.md` and `THREAT-MODEL.md` (Step 9), `OPERATIONS.md` and `api/openapi.json` (Step 10).
 

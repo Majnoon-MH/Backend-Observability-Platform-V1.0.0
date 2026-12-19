@@ -281,7 +281,7 @@ incident key       = (source_id, environment or "", fingerprint)
 
 **Conventions** (binding for the front-end, finalized in `hand-off.md`)
 - JSON uses camelCase. Enums are PascalCase strings, case-insensitive on input. Timestamps are ISO-8601 UTC, durations are in milliseconds (`durationMs`), and IDs are UUID strings.
-- **Errors** are RFC 9457 ProblemDetails with a stable `type` (`…/problems/<code>`), `title`, `status`, a safe `detail`, `traceId`, and, for validation failures, `errors: { field: [messages] }`. Codes: `validation-failed`, `unauthorized`, `forbidden`, `not-found`, `conflict`, `concurrency-conflict`, `invalid-status-transition`, `payload-too-large`, `rate-limited`, `account-disabled`, `internal-error`.
+- **Errors** are RFC 9457 ProblemDetails with `type` = `urn:observability:problem:<code>`, the same value in an extension member `code`, plus `title`, `status`, a safe `detail`, `traceId`, `correlationId`, and, for validation failures, `errors: { field: [messages] }`. Codes: `validation-failed`, `bad-request`, `unauthorized`, `forbidden`, `mfa-required`, `account-disabled`, `not-found`, `method-not-allowed`, `conflict`, `concurrency-conflict`, `invalid-status-transition`, `payload-too-large`, `unsupported-media-type`, `rate-limited`, `internal-error`, `service-unavailable`.
 - **Paging:** `page` (1-based) and `pageSize` (1–200, default 50) produce `{ items, page, pageSize, totalCount, totalPages }`, with a depth cap of 10,000 (D-019).
 - **Periods:** `from` and `to` (half-open `[from, to)`). Defaults and maximums are per endpoint, and responses echo `period`.
 - **Rate limits:** `429` with `Retry-After`. **Correlation:** `X-Correlation-ID` is echoed on responses, and `traceId` appears in errors.

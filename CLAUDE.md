@@ -22,7 +22,8 @@ The repository is the only memory. Nothing important lives only in a local Claud
 - **Docs-sync:** never create, merge or push a branch with stale docs. Every push that touches `src/`, `tests/` or `properties/` also updates `docs/` (at least the ROADMAP task boxes, "▶ Current position" and SESSION-LOG). The `pre-push` hook enforces this; never use `--no-verify` unless the user explicitly asks.
 - **Log every bug and infra/env problem** in `docs/infra-issues.md` (ID `IS-NNN`, type, severity, PC name, root cause, fixing commit), even if fixed in minutes.
 - **Root layout is fixed:** `properties/` (all non-code assets: `build/`, `docker/`, `scripts/`, `testing/`, `git-hooks/`), `src/`, `tests/`, plus `docs/`. Don't add other top-level folders, except tool-mandated hidden ones such as `.github/` for CI.
-- **`docs/hand-off.md` is written only after the user approves ROADMAP.md** (checkpoint CP-00). After that, update it whenever the API contract changes.
+- **`docs/hand-off.md`** (created at CP-00, after the user approved the roadmap) is the front-end agent's contract. Add a row to its §13 change log in the same push as any API contract change, and review its §14 requests at the start of each session.
+- **Remote:** the repository is **local-only for now**; the user will push it to GitHub later (D-028). Until then, checkpoints are merged and tagged locally and nothing is pushed.
 - **Never describe a feature as working unless a passing test proves it** (spec rule 10). Checkpoint blocks record evidence: test counts and coverage numbers.
 - **Git flow:** one branch per roadmap step (`step/NN-name`). At a checkpoint, merge into `main` with `--no-ff`, tag `cp-NN`, and push. Push the step branch at the end of every session. The exact commands are in `docs/CONVENTIONS.md` §4–5.
 

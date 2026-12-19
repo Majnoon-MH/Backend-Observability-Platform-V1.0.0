@@ -14,6 +14,20 @@ Template:
 
 ---
 
+## 2026-12-19: Session 2 · PC MEH-D · CP-00 → Step 1 · branch step/01-scaffold
+
+**Done**
+- The user **approved ROADMAP.md**, started Docker Desktop (IS-001 fixed, verified with server 29.10.1), and decided to **stay local for now and push to GitHub later** (D-028; IS-002 deferred; CI will be GitHub Actions, which resolves P-004).
+- Wrote `docs/hand-off.md` for the front-end agent: roles, checkpoint unlock table, auth flow, API conventions, error codes → UI behavior, screens → endpoints, product rules, payload sketches, local environment, working agreement.
+- Doc fixes made during planning: `global.json` minimum 10.0.100 (D-005 amendment); tool-required root entries `.config/`, `.dockerignore`, `.github/` (D-004 clarification); ProblemDetails `type` URN + `code` (D-025); new pending P-007 (front-end repository location); CORS moved into the Step 1 baseline; test JWT issuer and OTP moved to Step 3; new IS-004 (Docker has 2 CPUs / 2.8 GiB).
+- CP-00 merged and tagged locally (`cp-00`).
+
+**State at end:** *(updated at the end of this session)*
+
+**Next:** Step 1 tasks, from the top.
+
+---
+
 ## 2026-12-19: Session 1 · PC MEH-D · Step 0 · branch main
 
 **Done**

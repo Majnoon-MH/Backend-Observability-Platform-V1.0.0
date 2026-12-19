@@ -43,6 +43,7 @@ Every technical and product decision for this project is recorded here, so that 
 | D-025 | Error handling | Result pattern for expected outcomes, ProblemDetails at the edge | Recommended · Cleanest | Claude | Accepted |
 | D-026 | Naming | Root namespace `ObservabilityPlatform`, `.slnx` solution | Cleanest · Fastest | Claude | Accepted |
 | D-027 | Docs-sync enforcement | Versioned git `pre-push` hook + written protocol | Recommended | Claude | Accepted |
+| D-028 | Remote hosting and CI | Local-only for now; GitHub later; CI on GitHub Actions (resolves P-004) | Recommended · Fastest | User (GitHub, later) + Claude (Actions) | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -51,9 +52,10 @@ Every technical and product decision for this project is recorded here, so that 
 | P-001 | Retention periods for events, incidents, audit and security records | 9 | Proposed defaults: events 90 days, incidents 400 days after last seen, audit & security records 7 years (Recommended). Shorter defaults, e.g. 30 days / 180 days / 2 years (Fastest). Make each value configurable either way. |
 | P-002 | Should Auditors see full exception details (stack traces)? | 3 | No, least privilege; an explicit extra permission can grant it (Recommended · Cleanest). Yes for all Auditors (Fastest). |
 | P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
-| P-004 | CI system | When the remote URL is known | Use the remote host's own CI, such as GitHub Actions, GitLab CI or Azure Pipelines (Recommended · Fastest). |
+| ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
 | P-005 | Show Keycloak sign-in failures inside the platform's security view? | 8 | Keep them in Keycloak's admin console and event log for the MVP (Fastest). Pull them in through the Keycloak Admin API so everything is in one place (Cleanest). |
 | P-006 | Browser token handling for the future front-end | Hand-off / P1 | Backend-for-Frontend with cookies, so tokens never reach browser JavaScript (Recommended · Cleanest). Front-end in the browser using PKCE with tokens kept in memory (Fastest). |
+| P-007 | Where does the front-end code live? | When front-end work starts | A separate repository with its own CI; the contract is shared through OpenAPI and `hand-off.md` (Recommended · Cleanest). A `src/web/` folder in this repository (Fastest: shared docs and one history, but Node and .NET toolchains mixed in one repo). |
 
 ---
 
@@ -85,14 +87,17 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest
 - **Decision:** `main` holds only checkpoint merges. Each roadmap step uses a `step/NN-name` branch. Every checkpoint is merged with `--no-ff`, tagged `cp-NN`, and pushed. At the end of a session the step branch is also pushed (WIP) so another PC can resume mid-step. Full procedure: [CONVENTIONS.md](CONVENTIONS.md).
 - **Open item:** The remote URL hasn't been provided yet (IS-002).
+- **Update 2026-12-19 (user):** "For now do it local, we will push it to GitHub later." Until the remote exists, checkpoints are merged and tagged locally, and pushing resumes once `origin` is added (see D-028).
 
 ### D-004: Repository layout
 - **Status:** Accepted · **By:** User · **Date:** 2026-12-19 · **Labels:** Recommended · Cleanest
 - **Decision:** The root folders are `properties/` (all non-code assets: `build/` MSBuild props and central package versions, `docker/` compose files and Postgres/Keycloak config, `scripts/`, `testing/` coverage settings and thresholds, `git-hooks/`), `src/` (production projects), `tests/` (test projects) and `docs/` (project memory). The root keeps only files that tools require there: the solution, `global.json`, `.editorconfig`, `.gitignore`, `.gitattributes`, `README.md`, `CLAUDE.md`, and a thin `Directory.Build.props` that imports from `properties/build/`.
+- **Clarification 2026-12-19:** Hidden entries that tools look for only at the root also count as tool-required: `.config/dotnet-tools.json` (the local .NET tool manifest), `.dockerignore` (Docker build context = repository root), and `.github/` (GitHub Actions, D-028).
 
 ### D-005: .NET 10 LTS
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest · Fastest
 - **Decision:** Target `net10.0` with C# 14. `global.json` pins SDK `10.0.405` with `rollForward: latestFeature`, so another PC with a newer 10.0 SDK still builds. .NET 10 is the current LTS release (supported until Nov 2028) and is already installed on this PC.
+- **Amendment 2026-12-19 (Step 1):** `global.json` declares **`10.0.100` as the minimum**, still with `rollForward: latestFeature`. The SDK used is the highest installed 10.0.x, which is 10.0.405 on this PC. The reason: Docker SDK images and other PCs may carry a lower 10.0 feature band, and `latestFeature` never rolls backward.
 - **Rejected:** .NET 11 (STS: shorter support, no gain for this product).
 
 ### D-006: Clean Architecture with feature slices (modular monolith)
@@ -196,10 +201,15 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-025: Error handling
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
 - **Decision:** Expected outcomes (validation failure, not found, forbidden, conflict, rate limited) travel as `Result` values and are mapped to ProblemDetails at the API edge. Exceptions are only for unexpected failures. The global exception handler returns a generic 500 ProblemDetails with a `traceId` and never returns internal details (S4).
+- **Wire format:** `type` is `urn:observability:problem:<code>`, and an extension member `code` carries the same short code (for example `validation-failed`) so clients can switch on it. `traceId` and `correlationId` are always present.
 
 ### D-026: Naming
 - **Status:** Accepted · **By:** Claude · **Labels:** Cleanest · Fastest
 - **Decision:** Root namespace and project prefix `ObservabilityPlatform` (`ObservabilityPlatform.Domain`, …). Solution file `ObservabilityPlatform.slnx` (XML solution format, the default in the .NET 10 SDK).
+
+### D-028: Remote hosting and CI
+- **Status:** Accepted · **By:** User (hosting) and Claude (CI) · **Date:** 2026-12-19 · **Labels:** Recommended · Fastest
+- **Decision:** The repository stays **local-only** for now, and the user will push it to **GitHub** later. CI is therefore **GitHub Actions** (`.github/workflows/`). The workflow is written in Step 1 but can only run, and be verified, after the first push. That verification is tracked in IS-002.
 
 ### D-027: Docs-sync enforcement
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended
