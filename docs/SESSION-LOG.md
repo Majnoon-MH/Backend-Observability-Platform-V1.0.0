@@ -14,6 +14,35 @@ Template:
 
 ---
 
+## 2026-12-20: Session 6 · PC MEH-D · Step 5 → CP-05 · branch step/05-event-search
+
+**Done**
+- Working without questions (the user's standing instruction, repeated before the user went to sleep): D-048 (search contract), D-049 (seed data), D-050 (search indexes after `EXPLAIN`), D-051 (capped total count), D-052 (smoke read-back with a pre-obtained token) and D-053 (`GET /me/sources`), all Recommended and decided by Claude.
+- **Search:** `GET /api/v1/events` with period, severities, error categories, sources, endpoint (normalized like ingestion), correlation ID, `Newest`/`Longest` and paging; every invalid value explained under its parameter; the period echoed in UTC; the count capped at 10,000 with `totalCountCapped`.
+- **Details:** `GET /api/v1/events/{id}`, with the exception's message and stack trace only for `events.read-exception-details` (`exceptionDetailsHidden` otherwise); `404` outside the scope.
+- **Scope building blocks** for every later query: `SourceScope` (from `SignedInUser.Scope`), `WithinScope` (Infrastructure), `SourceFilter` (requested sources; out-of-scope and unknown get the same message). Now gated as critical code (Identity and access).
+- **Source picker:** `GET /api/v1/me/sources`, found missing while writing the hand-off: investigators couldn't name sources without `sources.read`.
+- **Data and plans:** `seed.ps1` + `properties/testing/seed/events.sql` (1,000,000 events in about 4 minutes); `EXPLAIN ANALYZE` at 1,000,000 events before and after; migration `EventSearchIndexes` (stored `duration_sort` and three indexes); every measured search now ≤ about 33 ms (the longest-over-30-days page went from 2.9 s to 0.08 ms). Plan tests pin the indexes on a 60,000-event seed.
+- **Tests:** unit (criteria, mapping, handlers, scope and filter, `/me/sources`, culture pin), integration (queries, directory, plan tests, the seed's rows), functional (`EventSearchTests`, `VisibleSourcesTests`, matrix 130 cases, OpenAPI), E2E (Workflow B events part), smoke (`/events` needs a token; read-back with `SMOKE_ACCESS_TOKEN`).
+- Logged IS-025 to IS-033: plan-test seeding starved parallel tests (now run alone), the paging message followed the server culture, a wrong plan expectation, Docker Desktop not running after the PC restart, hand-off timestamps documented with `Z`, E2E tokens that could expire in slow runs (now renewed), resets and timeouts while another project saturated the Docker VM (60 s test connection timeout, one Docker job at a time), and EF Core warnings and errors for normal, handled cases (now at Debug). The restart also moved Windows' reserved ports over 8080/8081 (IS-007): this PC's Compose now uses 18080/18081.
+
+**State at end**
+- Step 5 committed on `step/05-event-search` (code and tests, then docs), merged into `main` with `--no-ff` and tagged **`cp-05`** locally (nothing pushed, D-028).
+- Test results: build 0 warnings (Debug and Release); unit 1,203, integration 131, functional 250 (matrix 130), E2E 29 (alone; three earlier runs hit IS-031 under another project's load), smoke 7 (with the read-back), all green.
+- Coverage: line 99.94% / branch 98.52%; Identity and access (with the scope classes) 100% / 96.60%; Ingestion 100% / 98.35%; Audit writer 99.48% / 97.62%; Domain 100% / 99.65%.
+- The Compose stack is stopped and its volume kept; on this PC it uses ports 15432/18080/18081 (IS-007 after the restart). Its database holds about 1,000,000 seeded events and the `EventSearchIndexes` migration (applied with the idempotent script, 71 s).
+
+**Next**
+- Step 6 (incidents) on `step/06-incidents` from `main`, then Steps 7 to 10, without questions.
+
+**Open questions for the user** (none blocks the work)
+- Review the decisions taken without you: D-030 to D-053 (DECISIONS.md). Any of them can be overruled.
+- IS-007 permanent fix on this PC (needs an administrator): restore the Windows default dynamic port range (Recommended · Cleanest), or keep per-PC port overrides in `.env` (Fastest).
+- IS-028: let Docker Desktop start at sign-in on MEH-D (Recommended · Fastest), so a restart doesn't stop the container test tiers.
+- P-006 and P-007 (front-end) are for when front-end work starts: token handling in the browser (BFF, Recommended · Cleanest; or PKCE in the browser, Fastest) and where the front-end code lives (separate repository, Recommended · Cleanest; or `src/web/`, Fastest).
+
+---
+
 ## 2026-12-19: Session 5 · PC MEH-D · Step 4 → CP-04 · branch step/04-ingestion
 
 **Done**

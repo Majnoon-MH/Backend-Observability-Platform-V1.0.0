@@ -16,14 +16,13 @@ namespace ObservabilityPlatform.E2ETests.Ingestion;
 public sealed class IngestionWorkflowTests(E2EEnvironment environment)
 {
     private static readonly Uri EventsPath = new("/api/v1/ingest/events", UriKind.Relative);
-    private static readonly Uri SourcesPath = new("/api/v1/admin/sources", UriKind.Relative);
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task WorkflowA_AnApprovedSourceReportsEvents_AndARetryIsNotStoredTwice()
     {
-        using var source = SourceClient(await CreateSourceKeyAsync());
+        using var source = environment.SourceClient((await environment.CreateSourceWithKeyAsync("ingest")).ApiKey);
         var batch = Batch(
             Event("e2e-1", """ "exception": { "type": "Npgsql.PostgresException", "stackTrace": "   at Orders.OrderService.CreateAsync()" } """),
             Event("e2e-2", """ "message": "retry with password=hunter2" """),
@@ -60,7 +59,7 @@ public sealed class IngestionWorkflowTests(E2EEnvironment environment)
     [Fact]
     public async Task Kestrel_RefusesABodyOverTheIngestionLimit_EvenWithoutADeclaredLength()
     {
-        using var source = SourceClient(await CreateSourceKeyAsync());
+        using var source = environment.SourceClient((await environment.CreateSourceWithKeyAsync("ingest")).ApiKey);
         var oversized = Batch(Event("e2e-big", $""" "message": "{new string('m', (5 * 1_024 * 1_024) + 1_024)}" """));
 
         using var response = await source.PostAsync(EventsPath, UndeclaredLength(oversized), Cancel);
@@ -74,28 +73,9 @@ public sealed class IngestionWorkflowTests(E2EEnvironment environment)
         using var administrator = environment.ApiClient(await environment.AccessTokenAsync(DevUser.Administrator));
         var oversized = JsonSerializer.Serialize(new { name = $"E2E {Guid.NewGuid():N}", description = new string('d', 70 * 1_024) });
 
-        using var response = await administrator.PostAsync(SourcesPath, UndeclaredLength(oversized), Cancel);
+        using var response = await administrator.PostAsync(SourceSetup.SourcesPath, UndeclaredLength(oversized), Cancel);
 
         await ShouldBeProblemAsync(response, HttpStatusCode.RequestEntityTooLarge, "payload-too-large");
-    }
-
-    private async Task<string> CreateSourceKeyAsync()
-    {
-        using var administrator = environment.ApiClient(await environment.AccessTokenAsync(DevUser.Administrator));
-        using var registered = await administrator.PostAsJsonAsync(
-            SourcesPath, new { name = $"E2E ingest {Guid.NewGuid():N}", description = "Reports events in the E2E tests." }, Cancel);
-        registered.StatusCode.ShouldBe(HttpStatusCode.Created);
-        var sourceId = (await registered.Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("id").GetString();
-        using var created = await administrator.PostAsJsonAsync(new Uri($"{SourcesPath}/{sourceId}/keys", UriKind.Relative), new { label = "e2e" }, Cancel);
-        created.StatusCode.ShouldBe(HttpStatusCode.Created);
-        return (await created.Content.ReadFromJsonAsync<JsonElement>(Cancel)).GetProperty("apiKey").GetString()!;
-    }
-
-    private HttpClient SourceClient(string apiKey)
-    {
-        var client = environment.ApiClient();
-        client.DefaultRequestHeaders.TryAddWithoutValidation("Authorization", "ApiKey " + apiKey).ShouldBeTrue();
-        return client;
     }
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, string json) =>

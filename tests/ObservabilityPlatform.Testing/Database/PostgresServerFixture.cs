@@ -72,6 +72,12 @@ public sealed class PostgresServerFixture : IAsyncLifetime
     }
 
     /// <summary>
+    /// How long opening a connection may take. Npgsql's default (15 s) was too short while other work saturated the
+    /// shared 2-CPU Docker VM (IS-025, IS-031); a slow open is not what these tests check.
+    /// </summary>
+    public const int ConnectTimeoutSeconds = 60;
+
+    /// <summary>
     /// Connection string for any database on this server, as the container's superuser: the schema owner, which
     /// applies migrations (<c>ConnectionStrings:PlatformMigrations</c>).
     /// </summary>
@@ -80,6 +86,7 @@ public sealed class PostgresServerFixture : IAsyncLifetime
         {
             Database = database,
             Pooling = pooling,
+            Timeout = ConnectTimeoutSeconds,
         }.ConnectionString;
 
     /// <summary>
@@ -92,6 +99,7 @@ public sealed class PostgresServerFixture : IAsyncLifetime
             Database = database,
             Username = DatabaseRoles.Application,
             Password = ApplicationRolePassword,
+            Timeout = ConnectTimeoutSeconds,
         }.ConnectionString;
 
     public static PlatformDbContext CreateDbContext(string connectionString) => PlatformDbContextFactory.Create(connectionString);

@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Application.Administration.Sources;
+using ObservabilityPlatform.Application.Common;
+using ObservabilityPlatform.Application.Events;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Application.Ingestion;
@@ -40,6 +42,11 @@ internal static class ApplicationServices
         services.AddSingleton(SecretRedactor.Default);
         services.AddSingleton<EventPayloadReader>();
         services.AddScoped<IngestEventsHandler>();
+
+        services.AddScoped<SourceFilter>();
+        services.AddScoped<SearchEventsHandler>();
+        services.AddScoped<GetEventDetailsHandler>();
+        services.AddScoped<ListVisibleSourcesHandler>();
         return services;
     }
 }

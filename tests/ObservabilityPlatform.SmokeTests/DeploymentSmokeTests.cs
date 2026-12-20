@@ -8,7 +8,8 @@ namespace ObservabilityPlatform.SmokeTests;
 
 /// <summary>
 /// Safe to run against production: read-only and without credentials, except the ingestion round trip, which runs only
-/// when <c>SMOKE_INGEST_KEY</c> names a key of a source set aside for smoke tests, in environment <c>smoke</c> (docs/OPERATIONS.md).
+/// when <c>SMOKE_INGEST_KEY</c> names a key of a source set aside for smoke tests, in environment <c>smoke</c>, and the
+/// read-back, which also needs <c>SMOKE_ACCESS_TOKEN</c> of a smoke user who may read that source (docs/OPERATIONS.md).
 /// </summary>
 public sealed class DeploymentSmokeTests
 {
@@ -24,12 +25,14 @@ public sealed class DeploymentSmokeTests
         ready.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
-    [Fact]
-    public async Task AProtectedEndpoint_WithoutCredentials_Returns401WithABearerChallenge()
+    [Theory]
+    [InlineData("/api/v1/me")]
+    [InlineData("/api/v1/events")]
+    public async Task AProtectedEndpoint_WithoutCredentials_Returns401WithABearerChallenge(string path)
     {
         using var client = SmokeTarget.CreateClient();
 
-        using var response = await client.GetAsync(new Uri("/api/v1/me", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var response = await client.GetAsync(new Uri(path, UriKind.Relative), TestContext.Current.CancellationToken);
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
         response.Headers.WwwAuthenticate.ToString().ShouldBe("Bearer");
@@ -66,6 +69,34 @@ public sealed class DeploymentSmokeTests
             .GetProperty("status").GetString().ShouldBe("Accepted");
         (await again.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("results")[0]
             .GetProperty("status").GetString().ShouldBe("Duplicate");
+    }
+
+    [Fact]
+    public async Task AReportedEvent_IsFoundBySearch_AndOpens_WhenASmokeUserIsConfigured()
+    {
+        using var person = SmokeTarget.CreatePersonClient();
+        using var source = SmokeTarget.CreateIngestionClient();
+        var eventId = $"smoke-read-{Guid.NewGuid():N}";
+        var correlationId = $"smoke-{Guid.NewGuid():N}";
+        var occurredAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        var body = $$"""{ "events": [ { "eventId": "{{eventId}}", "occurredAt": "{{occurredAt}}", "severity": "Information", "environment": "smoke", "correlationId": "{{correlationId}}", "message": "Smoke read-back" } ] }""";
+
+        using var reported = await source.PostAsync(
+            new Uri(SmokeTarget.EventsPath, UriKind.Relative), new StringContent(body, Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken);
+        using var found = await person.GetAsync(new Uri($"/api/v1/events?correlationId={correlationId}", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        reported.StatusCode.ShouldBe(HttpStatusCode.OK);
+        found.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var item = (await found.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("items")
+            .EnumerateArray().ShouldHaveSingleItem();
+        item.GetProperty("eventId").GetString().ShouldBe(eventId);
+        item.GetProperty("environment").GetString().ShouldBe("smoke");
+
+        using var opened = await person.GetAsync(
+            new Uri($"/api/v1/events/{item.GetProperty("id").GetGuid()}", UriKind.Relative), TestContext.Current.CancellationToken);
+        opened.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await opened.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken)).GetProperty("message").GetString()
+            .ShouldBe("Smoke read-back");
     }
 
     [Fact]

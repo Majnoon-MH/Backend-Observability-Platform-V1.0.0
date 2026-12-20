@@ -43,7 +43,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 | **CP-01** ✅ | Local stack (`docker compose`), health endpoints, OpenAPI document, Keycloak realm with test users | **Reached 2026-12-19.** No business endpoints yet |
 | **CP-03** ✅ | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | **Reached 2026-12-19.** Start real auth integration here |
 | **CP-04** ✅ | Event ingestion (only for generating test data; the UI doesn't call it) | **Reached 2026-12-19.** Use it to seed realistic data (§11) |
-| **CP-05** | **Events** list, filters and details | |
+| **CP-05** ✅ | **Events** list, filters and details | **Reached 2026-12-20.** Real data from the seed script (§11) |
 | **CP-06** | **Incidents** list, details, related events, status changes and history | |
 | **CP-07** | **Overview** summary metrics | |
 | **CP-08** | **Users** administration, **audit** log, **security activity** | |
@@ -85,13 +85,13 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 
 | Topic | Convention |
 |---|---|
-| Base URL | `http://localhost:8080/api/v1` locally (`/me` and source administration since CP-03) |
+| Base URL | `http://localhost:8080/api/v1` locally (`/me` and source administration since CP-03, events since CP-05) |
 | JSON | camelCase properties; `null` fields may be omitted |
-| Enums | PascalCase strings (`"Critical"`, `"Reviewed"`); query values are case-insensitive |
-| Time | ISO-8601 UTC (`2026-12-19T10:15:30.123Z`). **Show local time with the time zone visible.** Periods are half-open `[from, to)` |
+| Enums | PascalCase strings (`"Critical"`, `"Reviewed"`); query values are case-insensitive. Several values of one filter: repeat the parameter (`severity=Error&severity=Critical`) |
+| Time | ISO-8601. Responses are UTC written with an offset (`2026-12-19T10:15:30.123+00:00`), so parse them as ISO-8601 instead of expecting `Z`. Requests must include an offset or `Z`, and **`+` must be sent as `%2B`** in a query string. **Show local time with the time zone visible.** Periods are half-open `[from, to)` |
 | Durations | milliseconds, `durationMs` / `p95Ms` (numbers) |
 | IDs | UUID strings. Treat them as opaque, never parse them |
-| Paging | `?page=1&pageSize=50` (max 200; `page × pageSize ≤ 10,000`) returns `{ items, page, pageSize, totalCount, totalPages }` |
+| Paging | `?page=1&pageSize=50` (max 200; `page × pageSize ≤ 10,000`) returns `{ items, page, pageSize, totalCount, totalPages }`. Event search also returns `totalCountCapped`: when `true`, more than 10,000 events match; show "10,000+" |
 | Errors | RFC 9457 ProblemDetails: `type` (`urn:observability:problem:<code>`), **`code`**, `title`, `status`, `detail`, `traceId`, `correlationId`, and `errors: { field: [messages] }` for validation |
 | Correlation | Every response carries `X-Correlation-ID`. Show `traceId` and `correlationId` on error screens ("quote this to support") |
 | Rate limits | `429` with `Retry-After` (seconds). Back off; don't retry in a loop |
@@ -131,8 +131,8 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 |---|---|---|---|
 | Sign-in, profile, sign-out | OIDC + `GET /me` | any signed-in user | CP-03 ✅ |
 | **Overview** | `GET /metrics/summary` | `metrics.read` | CP-07 |
-| **Events** list | `GET /events` | `events.read` | CP-05 |
-| **Event details** | `GET /events/{id}` | `events.read` (+ details permission) | CP-05 |
+| **Events** list | `GET /events`; source filter choices from `GET /me/sources` | `events.read` | CP-05 ✅ |
+| **Event details** | `GET /events/{id}` | `events.read` (+ details permission) | CP-05 ✅ |
 | **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 |
 | **Incident details** | `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history`, `POST /incidents/{id}/status-changes` | `incidents.read` / `incidents.read-history` / `incidents.change-status` | CP-06 |
 | Admin: **Sources** | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable` `…/enable` `…/revoke`, `POST /admin/sources/{id}/keys`, `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its `keyId`) | `sources.read` / `sources.manage` | CP-03 ✅ |
@@ -143,10 +143,15 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 ## 9. Product rules the UI must reflect
 
 **Events (F2, F3)**
-- The default period is the **last 24 hours** and the sort is **newest first**. The maximum period is **30 days**, so the date picker must not allow more. Always show the **total count** and the effective period, which the API echoes back.
-- Filters: period, severity (multi), endpoint, error category (multi), source (multi), correlation ID. Sort: `newest` or `longest` (slowest requests first).
+- The default period is the **last 24 hours** and the sort is **newest first**. The maximum period is **30 days**, so the date picker must not allow more. Always show the **total count** ("10,000+" when `totalCountCapped`) and the effective period, which the API echoes back in UTC.
+- **Search parameters (real since CP-05, D-048):** `from`, `to`, `severity` (repeat for several), `errorCategory` (repeat), `sourceId` (repeat, at most 50), `endpoint`, `correlationId`, `sort` (`Newest`, the default, or `Longest`: slowest first, events without a duration last), `page`, `pageSize`. Several values of one filter add up; different filters must all match. Blank values are ignored.
+- **Endpoint filter:** send what the user typed; the API normalizes it the way stored endpoints are normalized (below), then matches exactly. `get /api/orders/42` finds `GET /api/orders/{id}`. There is no partial or wildcard match: offer the endpoints seen in the results as suggestions. **Correlation ID** matches exactly, case-sensitively.
+- **Invalid criteria** return `400 validation-failed` with **every** problem at once, keyed by parameter name (`from`, `to`, `severity`, `errorCategory`, `sourceId`, `endpoint`, `correlationId`, `sort`, `page`, `pageSize`). Show each next to its input and keep the previous results visible. A `page` or `pageSize` that isn't a number gets the generic `400 bad-request`.
+- **Source picker:** `GET /me/sources` lists the sources the user can see (`id`, `name`, `status`), by name and paged (`pageSize` up to 200); disabled and revoked sources are included, with their status, because their events stay searchable. A `sourceId` outside the user's access (or unknown) gets `400` with the same message, "The source … doesn't exist or isn't one you can see."
 - Clicking a correlation ID should filter to that correlation ID ("related activity").
-- Values may contain **`[REDACTED]`**, and `redactionCount > 0` means secrets were removed. Show the values as they are, with a short explanation. There is no "unmask".
+- **Exception details:** list items say `hasException` and `exceptionType`. In the details, without `events.read-exception-details` the exception's `message` and `stackTrace` are `null` and `exceptionDetailsHidden` is `true`: show "Exception details hidden: requires permission". `type` and `location` are always there.
+- `incidentId` is `null` until incidents exist (CP-06).
+- Values may contain **redaction markers** such as `[REDACTED:secret]` or `[REDACTED:attribute]`, and e-mail local parts become `***`; `redactionCount > 0` means secrets were removed. Show the values as they are, with a short explanation. There is no "unmask".
 - Text may contain **`�`** (U+FFFD) where a source sent a character that can't be stored, such as U+0000 (backend D-033). Show it as is.
 - **Endpoints are normalized templates**, never raw URLs: `POST /api/orders/{id}` (method uppercased, path segments lowercased except existing `{placeholders}`, IDs and tokens replaced by `{id}`, query string and host removed), or an operation name such as `job:send-invoices`, kept as sent except that runs of whitespace are collapsed and a query string is removed. Filter and group by the exact stored value.
 - **Attribute values are always strings** (backend D-032), even when a source sent a number or a boolean (`"42"`, `"true"`). At most 32 per event.
@@ -188,21 +193,28 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
   "sourceScope": { "allSources": false, "sourceIds": ["0193…"] },
   "mfaAuthenticated": false }
 
-// GET /api/v1/events?from=…&to=…&severity=Error&severity=Critical&page=1&pageSize=50
-{ "period": { "from": "2026-12-18T10:00:00Z", "to": "2026-12-19T10:00:00Z" },
-  "items": [ { "id": "0193…", "eventId": "9f1c…", "sourceId": "0193…", "sourceName": "orders-api",
-               "occurredAt": "2026-12-19T09:58:01.120Z", "receivedAt": "2026-12-19T09:58:01.410Z",
+// GET /api/v1/events?from=2026-12-18T10:00:00Z&to=2026-12-19T10:00:00Z&severity=Error&severity=Critical&page=1&pageSize=50
+// (real since CP-05)
+{ "period": { "from": "2026-12-18T10:00:00+00:00", "to": "2026-12-19T10:00:00+00:00" },
+  "items": [ { "id": "0193…", "eventId": "9f1c…", "sourceId": "0193…", "sourceName": "Orders API",
+               "occurredAt": "2026-12-19T09:58:01.12+00:00", "receivedAt": "2026-12-19T09:58:01.41+00:00",
                "severity": "Error", "environment": "production", "endpoint": "POST /api/orders",
                "httpStatus": 500, "durationMs": 812.4, "message": "Order creation failed",
-               "errorCategory": "Database", "correlationId": "c0a8…", "incidentId": "0193…",
-               "hasException": true, "redactionCount": 0 } ],
-  "page": 1, "pageSize": 50, "totalCount": 1234, "totalPages": 25 }
+               "errorCategory": "Database", "correlationId": "c0a8…", "incidentId": null,
+               "hasException": true, "exceptionType": "Npgsql.PostgresException", "redactionCount": 0 } ],
+  "page": 1, "pageSize": 50, "totalCount": 1234, "totalPages": 25, "totalCountCapped": false }
+// environment, endpoint, httpStatus, durationMs, message, errorCategory, correlationId, exceptionType: null when not sent
+
+// GET /api/v1/me/sources?page=1&pageSize=200   (real since CP-05): the choices for source filters
+{ "items": [ { "id": "0193…", "name": "Orders API", "status": "Active" },
+             { "id": "0193…", "name": "Payments API", "status": "Disabled" } ],
+  "page": 1, "pageSize": 200, "totalCount": 2, "totalPages": 1 }
 
 // GET /api/v1/events/{id}: the list item fields plus:
 { "exception": { "type": "Npgsql.PostgresException", "location": "Orders.OrderService.CreateAsync",
-                 "message": "…", "stackTrace": "…" },   // message and stackTrace only with the details permission
+                 "message": "…", "stackTrace": "…" },   // null without the details permission; "exception": null without an exception
   "exceptionDetailsHidden": false,
-  "attributes": { "release": "2026.12.3", "region": "eu-1" } }
+  "attributes": { "release": "2026.12.3", "region": "eu-1" } }   // {} when there are none
 
 // GET /api/v1/incidents (items)
 { "id": "0193…", "title": "PostgresException at Orders.OrderService.CreateAsync (POST /api/orders)",
@@ -282,7 +294,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 - **One-time codes for the dev admins:** `e2e-admin` and `e2e-superadmin` are in `platform-admins`, so Keycloak asks for a TOTP code. Add them to an authenticator app as a manual key (TOTP, SHA-1, 6 digits, 30 s): `e2e-admin` → `IUZEKQLENVUW4VDPORYFGZLDOJSXIMRQGI3HQ`, `e2e-superadmin` → `IUZEKU3VOBSXEVDPORYFGZLDOJSXIMRQGI3HQ` (dev realm only).
 - **CORS:** the API allows `http://localhost:5173` and `http://localhost:3000` in development (config `Cors:AllowedOrigins`).
 - **Ports:** host ports are set in `properties/docker/.env` (`API_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`). On some Windows PCs the OS reserves port ranges, so binding fails with "forbidden by its access permissions" (backend issue IS-007). On the main dev PC, **5173 is currently reserved**, so run the dev server on **3000**, which is also registered in Keycloak and CORS. If you need another origin, ask in §14.
-- **Test data:** from CP-04 on, create a source and key through the admin API and post events to `/api/v1/ingest/events`, or use the backend's seed script (Step 5).
+- **Test data:** `powershell -File properties/scripts/seed.ps1` (since CP-05) adds 100,000 realistic events over the last 30 days from three seed sources (`-Events 1000000` for a big set, about 4 minutes); sign in as `e2e-operator` to search them. Details in the backend's TESTING.md §8. You can also create a source and key through the admin API and post your own events to `/api/v1/ingest/events`.
 
 ## 12. Working agreement between the agents
 
@@ -302,6 +314,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-02 | Domain model and database exist; still no business endpoint. Data rules now fixed and tested, added to §9: endpoints are normalized templates, attribute values are always strings, `�` may replace characters that can't be stored, source-name rules (unique ignoring case). §11: the local database must be recreated once (`down -v`) after updating to CP-02. `/health/ready` now also returns `503` while the database schema isn't up to date. |
 | 2026-12-19 | CP-04 | **Ingestion is real:** `POST /api/v1/ingest/events` with `Authorization: ApiKey obs_<keyId>_<secret>` (contract in ARCHITECTURE §7.1; the UI doesn't call it, use it to create test data, §11). Stored text may contain redaction markers such as `[REDACTED:secret]`, and e-mail local parts become `***`: show them as they are. New security-log action `security.rate_limited` (actor: a source), for the security view in CP-08. Every request body is limited to 64 KiB (`413 payload-too-large`). The OpenAPI document now declares the `Bearer` and `ApiKey` schemes, and each operation carries `x-required-permission` and `x-requires-mfa`, which generated clients and the UI can use to hide actions. |
 | 2026-12-19 | CP-03 | **First real endpoints:** `GET /me` and source administration (§8, §10 sketches now real). MFA is recognized from `amr` (D-037), with **no `acr_values` step-up**: on `mfa-required`, offer a new sign-in (§5). New people get no roles (§5). The key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke` with the key's `id` (not its public `keyId`). `401` answers carry `WWW-Authenticate: Bearer`. Auditors don't get exception details (D-036). Dev users: `e2e-admin-nootp` added; TOTP keys for the dev admins in §11. **Recreate the local volume once** so Keycloak imports the new realm (§11). |
+| 2026-12-20 | CP-05 | **Events are real:** `GET /api/v1/events` and `GET /api/v1/events/{id}` (§8, rules in §9, payloads in §10). Compared with the planned sketch: list items add `exceptionType`; the response adds `totalCountCapped` (the count stops at 10,000); `environment` and other optional fields are `null` when the sender gave none; `incidentId` stays `null` until CP-06; several values are sent by repeating a parameter; `sort` is `Newest` or `Longest`. Without `events.read-exception-details`, `exception.message` and `exception.stackTrace` are `null` and `exceptionDetailsHidden` is `true`. **Correction:** response times are UTC written as `+00:00`, not `Z` (§6, since CP-03; backend IS-029). New `GET /api/v1/me/sources` for the source picker (§9, §10; D-053). Seed script for realistic data (§11). |
 
 ## 14. Open requests (front-end → backend)
 

@@ -1,3 +1,4 @@
+using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Domain.Identity;
 
 namespace ObservabilityPlatform.Application.Identity;
@@ -32,7 +33,10 @@ public sealed record SignedInUser
 
     public bool HasPermission(string permission) => Permissions.Contains(permission);
 
-    /// <summary>Record-level access (ARCHITECTURE section 9.3): every source, or one in the explicit list.</summary>
+    /// <summary>Record-level access (ARCHITECTURE section 9.3): every source, or the explicit list. Queries apply it.</summary>
+    public SourceScope Scope => AllSources ? SourceScope.All : SourceScope.Only(SourceIds);
+
+    /// <summary>Whether <paramref name="sourceId"/> is inside <see cref="Scope"/>.</summary>
     public bool CanAccessSource(Guid sourceId) => AllSources || SourceIds.Contains(sourceId);
 
     public static SignedInUser From(PlatformUser user, bool mfaAuthenticated)

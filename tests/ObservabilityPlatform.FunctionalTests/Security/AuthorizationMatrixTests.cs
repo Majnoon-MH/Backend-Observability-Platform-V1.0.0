@@ -16,6 +16,7 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
     public static IReadOnlyList<MatrixEndpoint> Endpoints { get; } =
     [
         new("GET", "/api/v1/me", Permission: null, AllowedStatus: 200),
+        new("GET", "/api/v1/me/sources", Permission: null, AllowedStatus: 200),
         new("GET", "/api/v1/admin/sources", SourcesRead, AllowedStatus: 200),
         new("POST", "/api/v1/admin/sources", SourcesManage, AllowedStatus: 400, JsonBody: "{}"),
         new("GET", "/api/v1/admin/sources/{id:guid}", SourcesRead, AllowedStatus: 404),
@@ -24,6 +25,8 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
         new("POST", "/api/v1/admin/sources/{id:guid}/revoke", SourcesManage, AllowedStatus: 404),
         new("POST", "/api/v1/admin/sources/{id:guid}/keys", SourcesManage, AllowedStatus: 404),
         new("POST", "/api/v1/admin/sources/{sourceId:guid}/keys/{id:guid}/revoke", SourcesManage, AllowedStatus: 404),
+        new("GET", "/api/v1/events", EventsRead, AllowedStatus: 200),
+        new("GET", "/api/v1/events/{id:guid}", EventsRead, AllowedStatus: 404),
         new("POST", "/api/v1/ingest/events", Permission: null, AllowedStatus: 400, JsonBody: "{}", ForSources: true),
     ];
 

@@ -59,6 +59,8 @@ public sealed class SourceAdministrationTests(ApiFixture api) : IClassFixture<Ap
 
         var problem = await response.ShouldBeProblemAsync(409, "conflict");
         problem.GetProperty("detail").GetString().ShouldBe("A source with this name already exists.");
+        api.Factory.Logs.Lines.ShouldNotContain(
+            line => line.StartsWith("Error Microsoft.EntityFrameworkCore", StringComparison.Ordinal), "a handled conflict is not an error (IS-033)");
     }
 
     [Fact]

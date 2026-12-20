@@ -32,6 +32,7 @@ powershell -File properties/scripts/setup-dev.ps1                       # hooks,
 dotnet build ObservabilityPlatform.slnx
 powershell -File properties/scripts/test.ps1 -Tier all
 docker compose -f properties/docker/compose.yaml up -d --build --wait   # API :8080, Keycloak :8081, PostgreSQL :5432
+powershell -File properties/scripts/seed.ps1                            # optional: 100,000 realistic events to search
 ```
 
 ## For agents

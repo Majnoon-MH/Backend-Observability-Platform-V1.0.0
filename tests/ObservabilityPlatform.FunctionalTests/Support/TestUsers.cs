@@ -30,6 +30,25 @@ public static class TestUsers
         }
     }
 
+    /// <summary>
+    /// Signs <paramref name="persona"/> in once (provisioning them), then gives them <paramref name="roles"/> and an explicit
+    /// list of sources, as user administration will (Step 8).
+    /// </summary>
+    public static async Task GrantAsync(ApiFixture api, TestPersona persona, IReadOnlyCollection<Role> roles, IReadOnlyCollection<Guid> sourceIds)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(persona);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await IdOfAsync(api, persona);
+
+        await using var context = api.Database.CreateApplicationDbContext();
+        var user = await context.PlatformUsers.SingleAsync(
+            candidate => candidate.Issuer == TestTokenIssuer.Issuer && candidate.Subject == persona.Subject, cancellationToken);
+        user.SetRoles(roles).IsSuccess.ShouldBeTrue();
+        user.SetSourceScope(allSources: false, sourceIds).IsSuccess.ShouldBeTrue();
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
     /// <summary>The platform user ID of <paramref name="persona"/>, signing them in first if needed.</summary>
     public static async Task<Guid> IdOfAsync(ApiFixture api, TestPersona persona)
     {
