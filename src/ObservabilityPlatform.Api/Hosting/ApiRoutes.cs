@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Api.Administration;
+using ObservabilityPlatform.Api.Events;
 using ObservabilityPlatform.Api.Identity;
 using ObservabilityPlatform.Api.Ingestion;
 
@@ -15,6 +16,7 @@ public static class ApiRoutes
         var api = app.MapGroup(V1);
         api.MapIdentityEndpoints();
         api.MapSourceEndpoints();
+        api.MapEventEndpoints();
         api.MapIngestionEndpoints(app.Services.GetRequiredService<IOptions<RequestLimitSettings>>().Value);
         return app;
     }

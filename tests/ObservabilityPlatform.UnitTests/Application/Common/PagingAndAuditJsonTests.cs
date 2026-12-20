@@ -1,3 +1,4 @@
+using System.Globalization;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Domain.Common;
 using ObservabilityPlatform.Domain.Sources;
@@ -42,6 +43,26 @@ public sealed class PagingAndAuditJsonTests
     [Fact]
     public void Create_ReportsBothFields_WhenBothAreWrong() =>
         PageRequest.Create(0, 0).Error!.Flatten().Select(error => error.Target).ShouldBe(["page", "pageSize"]);
+
+    [Theory]
+    [InlineData("de-CH")]
+    [InlineData("fr-FR")]
+    [InlineData("fa-IR")]
+    public void TheDepthMessage_ReadsTheSame_WhateverTheServersCulture(string culture)
+    {
+        var original = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
+
+            PageRequest.Create(201, 50).Error!.Message
+                .ShouldBe("Results are available up to item 10,000; narrow the filters to see older items.");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = original;
+        }
+    }
 
     [Theory]
     [InlineData(0, 0)]

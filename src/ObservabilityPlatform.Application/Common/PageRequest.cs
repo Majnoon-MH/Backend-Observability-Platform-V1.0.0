@@ -1,3 +1,4 @@
+using System.Globalization;
 using ObservabilityPlatform.Domain.Common;
 
 namespace ObservabilityPlatform.Application.Common;
@@ -11,6 +12,10 @@ public sealed record PageRequest
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
     public const int MaxDepth = 10_000;
+
+    /// <summary>Formatted without the server's culture, so the number reads the same everywhere (IS-026).</summary>
+    public static readonly string DepthMessage = string.Create(
+        CultureInfo.InvariantCulture, $"Results are available up to item {MaxDepth:N0}; narrow the filters to see older items.");
 
     private PageRequest(int page, int pageSize)
     {
@@ -43,8 +48,7 @@ public sealed record PageRequest
 
         if (errors.Count == 0 && (long)validPage * validSize > MaxDepth)
         {
-            errors.Add(DomainError.Validation(
-                $"Results are available up to item {MaxDepth:N0}; narrow the filters to see older items.", "page"));
+            errors.Add(DomainError.Validation(DepthMessage, "page"));
         }
 
         return errors.Count > 0

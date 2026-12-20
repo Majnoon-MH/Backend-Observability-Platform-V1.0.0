@@ -35,8 +35,11 @@ public sealed class E2EEnvironment : IAsyncLifetime
     private const string DatabaseConnection = "Host=postgres;Port=5432;Database=observability;Username={0};Password={1}";
     private const string KeycloakInternalAddress = "http://keycloak:8080";
 
+    /// <summary>A token is renewed when less than this is left of it (the dev realm's tokens live 5 minutes).</summary>
+    private static readonly TimeSpan TokenRenewalMargin = TimeSpan.FromMinutes(1);
+
     private readonly List<IAsyncDisposable> _resources = [];
-    private readonly ConcurrentDictionary<string, Lazy<Task<string>>> _accessTokens = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SignedInUser> _signedIn = new(StringComparer.Ordinal);
 
     public Uri ApiBaseAddress { get; private set; } = null!;
 
@@ -114,11 +117,29 @@ public sealed class E2EEnvironment : IAsyncLifetime
     /// Signs <paramref name="user"/> in once per run (direct grant, with the current one-time code for platform admins)
     /// and returns the access token; it is valid for five minutes, longer than the E2E run after sign-in.
     /// </summary>
-    public Task<string> AccessTokenAsync(DevUser user)
+    /// <summary>
+    /// A valid access token of <paramref name="user"/>. Each user signs in once and again only when the token is about
+    /// to expire (IS-030): never twice within one one-time-code period, which Keycloak would refuse as a reused code.
+    /// </summary>
+    public async Task<string> AccessTokenAsync(DevUser user)
     {
         ArgumentNullException.ThrowIfNull(user);
         Assert.SkipWhen(KeycloakBaseAddress is null, "E2E_BASE_URL is set without E2E_KEYCLOAK_URL.");
-        return _accessTokens.GetOrAdd(user.Username, _ => new Lazy<Task<string>>(() => SignInAsync(user))).Value;
+        var signedIn = _signedIn.GetOrAdd(user.Username, _ => new SignedInUser());
+        await signedIn.Gate.WaitAsync();
+        try
+        {
+            if (signedIn.Token is not { } token || token.ExpiresAt - DateTimeOffset.UtcNow < TokenRenewalMargin)
+            {
+                signedIn.Token = await SignInAsync(user);
+            }
+
+            return signedIn.Token.Value;
+        }
+        finally
+        {
+            signedIn.Gate.Release();
+        }
     }
 
     /// <summary>A client of the API, signed in with <paramref name="accessToken"/> when one is given.</summary>
@@ -139,6 +160,11 @@ public sealed class E2EEnvironment : IAsyncLifetime
         foreach (var resource in _resources)
         {
             await resource.DisposeAsync();
+        }
+
+        foreach (var signedIn in _signedIn.Values)
+        {
+            signedIn.Dispose();
         }
     }
 
@@ -178,7 +204,7 @@ public sealed class E2EEnvironment : IAsyncLifetime
         ["Bootstrap__Users__3__Roles__0"] = "Administrator",
     };
 
-    private async Task<string> SignInAsync(DevUser user)
+    private async Task<AccessToken> SignInAsync(DevUser user)
     {
         // Shared by every test that needs this user, so it is not tied to the first test's cancellation.
         var cancellationToken = CancellationToken.None;
@@ -192,7 +218,8 @@ public sealed class E2EEnvironment : IAsyncLifetime
         }
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
-        return body.GetProperty("access_token").GetString()!;
+        return new AccessToken(
+            body.GetProperty("access_token").GetString()!, DateTimeOffset.UtcNow.AddSeconds(body.GetProperty("expires_in").GetInt32()));
     }
 
     private static string Format(string template, string user, string password) =>
@@ -203,5 +230,17 @@ public sealed class E2EEnvironment : IAsyncLifetime
     {
         _resources.Add(resource);
         return resource;
+    }
+
+    private sealed record AccessToken(string Value, DateTimeOffset ExpiresAt);
+
+    /// <summary>One user's current token; the gate lets one test at a time sign that user in.</summary>
+    private sealed class SignedInUser : IDisposable
+    {
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        public AccessToken? Token { get; set; }
+
+        public void Dispose() => Gate.Dispose();
     }
 }

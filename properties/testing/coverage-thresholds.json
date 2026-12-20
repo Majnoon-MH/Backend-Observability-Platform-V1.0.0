@@ -35,7 +35,10 @@
           "ObservabilityPlatform.Application.Administration.Sources.*",
           "ObservabilityPlatform.Infrastructure.Identity.*",
           "ObservabilityPlatform.Api.Identity.*",
-          "ObservabilityPlatform.Api.Security.*"
+          "ObservabilityPlatform.Api.Security.*",
+          "ObservabilityPlatform.Application.Common.SourceScope*",
+          "ObservabilityPlatform.Application.Common.SourceFilter*",
+          "ObservabilityPlatform.Infrastructure.Persistence.SourceScopeFilter*"
         ]
       },
       {

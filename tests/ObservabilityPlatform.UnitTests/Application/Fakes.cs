@@ -1,9 +1,12 @@
 using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
+using ObservabilityPlatform.Application.Events;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Contracts.Administration;
 using ObservabilityPlatform.Contracts.Common;
+using ObservabilityPlatform.Contracts.Events;
+using ObservabilityPlatform.Contracts.Identity;
 using ObservabilityPlatform.Domain.Audit;
 using ObservabilityPlatform.Domain.Common;
 using ObservabilityPlatform.Domain.Identity;
@@ -97,4 +100,49 @@ internal sealed class FakeCredentialStore : ISourceCredentialStore
         Lookups.Add(keyId);
         return Task.FromResult(Credentials.GetValueOrDefault(keyId));
     }
+}
+
+/// <summary>Knows the sources it was given and counts the lookups.</summary>
+internal sealed class FakeSourceDirectory(params Guid[] existing) : ISourceDirectory
+{
+    public int Lookups { get; private set; }
+
+    /// <summary>The scope and page of each listing.</summary>
+    public List<(SourceScope Scope, PageRequest Page)> Listings { get; } = [];
+
+    public Task<IReadOnlySet<Guid>> FindExistingAsync(IReadOnlyCollection<Guid> sourceIds, CancellationToken cancellationToken)
+    {
+        Lookups++;
+        return Task.FromResult<IReadOnlySet<Guid>>(sourceIds.Where(existing.Contains).ToHashSet());
+    }
+
+    /// <summary>Lists the known sources inside the scope, named after their position, all active.</summary>
+    public Task<PagedResponse<VisibleSource>> ListVisibleAsync(SourceScope scope, PageRequest page, CancellationToken cancellationToken)
+    {
+        Listings.Add((scope, page));
+        List<VisibleSource> visible =
+        [
+            .. existing.Where(scope.Includes).Select((id, index) => new VisibleSource(id, $"Source {index + 1}", SourceStatus.Active)),
+        ];
+        return Task.FromResult(new PagedResponse<VisibleSource>(
+            [.. visible.Skip(page.Skip).Take(page.PageSize)], page.Page, page.PageSize, visible.Count, page.TotalPages(visible.Count)));
+    }
+}
+
+/// <summary>Remembers what was asked; returns an empty page, or the stored events that are inside the scope.</summary>
+internal sealed class FakeEventQueries : IEventQueries
+{
+    public List<(EventSearchCriteria Criteria, SourceScope Scope)> Searches { get; } = [];
+
+    public List<StoredEvent> Stored { get; } = [];
+
+    public Task<EventSearchResponse> SearchAsync(EventSearchCriteria criteria, SourceScope scope, CancellationToken cancellationToken)
+    {
+        Searches.Add((criteria, scope));
+        return Task.FromResult(new EventSearchResponse(
+            new Period(criteria.Period.From, criteria.Period.To), [], criteria.Page.Page, criteria.Page.PageSize, 0, 0, TotalCountCapped: false));
+    }
+
+    public Task<StoredEvent?> FindAsync(Guid id, SourceScope scope, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.SingleOrDefault(stored => stored.Event.Id == id && scope.Includes(stored.Event.SourceId)));
 }

@@ -9,6 +9,12 @@ namespace ObservabilityPlatform.Infrastructure.Persistence.Configurations;
 
 internal sealed class EventConfiguration : IEntityTypeConfiguration<Event>
 {
+    /// <summary>
+    /// Shadow column for the "longest first" order (D-050): the duration, or -1 for events without one, which then come
+    /// last. Stored, because PostgreSQL can't index a virtual generated column.
+    /// </summary>
+    public const string DurationSort = "DurationSort";
+
     public void Configure(EntityTypeBuilder<Event> builder)
     {
         builder.ToTable("events", table =>
@@ -35,6 +41,7 @@ internal sealed class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.Property(occurrence => occurrence.Endpoint).HasConversion((ValueConverter)ModelConversions.Endpoint).HasMaxLength(Endpoint.MaxLength);
         builder.Property(occurrence => occurrence.HttpStatus).HasConversion<short?>();
         builder.Property(occurrence => occurrence.Message).HasMaxLength(Event.MessageMaxLength);
+        builder.Property<double>(DurationSort).HasComputedColumnSql("COALESCE(duration_ms, -1)", stored: true);
         builder.Property(occurrence => occurrence.ErrorCategory).HasConversion<short?>();
         builder.ComplexProperty(occurrence => occurrence.Exception, exception =>
         {
@@ -53,14 +60,18 @@ internal sealed class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.HasOne<Source>().WithMany().HasForeignKey(occurrence => occurrence.SourceId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Incident>().WithMany().HasForeignKey(occurrence => occurrence.IncidentId).OnDelete(DeleteBehavior.Restrict);
 
-        // Idempotency (D-011) and the initial search indexes (ARCHITECTURE section 6; tuned in Step 5).
+        // Idempotency (D-011) and the search indexes (ARCHITECTURE section 6.1, checked with EXPLAIN in Step 5, D-050).
         builder.HasIndex(occurrence => new { occurrence.SourceId, occurrence.ClientEventId }).IsUnique();
         builder.HasIndex(occurrence => new { occurrence.OccurredAt, occurrence.Id }).IsDescending(true, true);
         builder.HasIndex(occurrence => new { occurrence.SourceId, occurrence.OccurredAt }).IsDescending(false, true);
+        builder.HasIndex(occurrence => new { occurrence.Severity, occurrence.OccurredAt }).IsDescending(false, true);
+        builder.HasIndex(occurrence => new { occurrence.ErrorCategory, occurrence.OccurredAt })
+            .IsDescending(false, true).HasFilter("error_category IS NOT NULL");
         builder.HasIndex(occurrence => new { occurrence.Endpoint, occurrence.OccurredAt })
             .IsDescending(false, true).HasFilter("endpoint IS NOT NULL");
         builder.HasIndex(occurrence => occurrence.CorrelationId).HasFilter("correlation_id IS NOT NULL");
         builder.HasIndex(occurrence => new { occurrence.IncidentId, occurrence.OccurredAt })
             .IsDescending(false, true).HasFilter("incident_id IS NOT NULL");
+        builder.HasIndex(DurationSort, nameof(Event.OccurredAt), nameof(Event.Id)).IsDescending(true, true, true);
     }
 }
