@@ -15,6 +15,15 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-033 | EF Core logged handled conflicts (a duplicate source name, two first sign-ins at once) as two errors each | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
+| IS-032 | EF Core logged a warning for every new event-search shape, and one per start for loading a person | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
+| IS-031 | An E2E request was reset, and integration tests timed out opening connections, while another project's database used most of the Docker VM | Env | Medium | Workaround (60 s connection timeout in tests; rerun when the VM is free) | 2026-12-20 · Step 5 · MEH-D |
+| IS-030 | E2E reused each user's token for the whole run, but tokens expire after 5 minutes and slow runs take longer | Flaky-test | Medium | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
+| IS-029 | hand-off §6 showed response timestamps ending in `Z`; the API writes UTC as `+00:00` | Bug (docs) | Low | Fixed (2026-12-20) | 2026-12-20 · Step 5 · MEH-D |
+| IS-028 | After a PC restart Docker Desktop wasn't running, and the integration run that was in progress was lost | Env | Low | Workaround (start Docker Desktop after a restart) | 2026-12-20 · Step 5 · MEH-D |
+| IS-027 | A plan test expected the endpoint index for a busy endpoint; PostgreSQL rightly preferred the time index | Bug (test) | Low | Fixed (2026-12-19, before commit) | 2026-12-19 · Step 5 · MEH-D |
+| IS-026 | The paging-depth message followed the server's culture (`10'000` on MEH-D) | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
+| IS-025 | Integration tests timed out connecting to PostgreSQL while the 60,000-event seed ran next to them | Flaky-test | Medium | Fixed (2026-12-20, before commit) | 2026-12-19 · Step 5 · MEH-D |
 | IS-024 | Two new unit tests had wrong expectations: the ProblemDetails writer needs the options services, and System.Text.Json reports the position of the offending byte | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 4 · MEH-D |
 | IS-023 | The session ended during an E2E run: the test process kept running with its containers, and its result was lost | Tooling | Low | Fixed (2026-12-19) | 2026-12-19 · Step 4 · MEH-D |
 | IS-022 | The in-process test server has no server-side body limit, so a body without `Content-Length` is not stopped on endpoints that use framework binding | Tooling | Low | Workaround (bounded read in ingestion; Kestrel checked in E2E) | 2026-12-19 · Step 4 · MEH-D |
@@ -32,7 +41,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-010 | CRLF line endings and BOMs written into the working tree on Windows (Python edits, EF Core generator); CRLF breaks the Compose init script | Tooling | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
 | IS-009 | Build broke with MSB3277 (EF Core 10.0.15 vs 10.0.16) after a package that pinned EF Core was removed | Tooling | High | Fixed (2026-12-19) | 2026-12-19 · Step 2 · MEH-D |
 | IS-008 | `setup-dev.ps1` echoed the development database password to the console | Security | Low | Fixed (2026-12-19) | 2026-12-19 · Step 1 · MEH-D |
-| IS-007 | Windows reserved host port 5432 (and 5173), so `docker compose up` failed: "access forbidden by its access permissions" | Env | Medium | Workaround (port override in this PC's `.env`) | 2026-12-19 · Step 1 · MEH-D |
+| IS-007 | Windows reserved host port 5432 (and 5173; after a restart also 8080 and 8081), so `docker compose up` failed: "access forbidden by its access permissions" | Env | Medium | Workaround (port overrides in this PC's `.env`) | 2026-12-19 · Step 1 · MEH-D |
 | IS-006 | E2E test expected `401` for a wrong password at Keycloak's token endpoint; Keycloak 26.8 answers `400 invalid_grant` | Bug (test) | Low | Fixed (2026-12-19) | 2026-12-19 · Step 1 · MEH-D |
 | IS-005 | `dotnet test` refused to run: xUnit v3 4.x (Microsoft.Testing.Platform v2) no longer supports VSTest mode on the .NET 10 SDK | Tooling | High | Fixed (2026-12-19) | 2026-12-19 · Step 1 · MEH-D |
 | IS-004 | Docker Desktop has only 2 CPUs and about 2.8 GiB RAM, which is tight for E2E (Keycloak + PostgreSQL + image build) | Env | Low | Open (watch) | 2026-12-19 · Step 1 · MEH-D |
@@ -41,6 +50,69 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-033: Handled database conflicts logged as errors
+- **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** The E2E API log showed `Microsoft.EntityFrameworkCore.Database.Command[20102]` and `Microsoft.EntityFrameworkCore.Update[10000]` at Error for `23505 … ux_platform_users_issuer_subject`, although the request succeeded: two first requests of the same person raced, and the loser reloaded the winner's record (handled and tested since Step 3). A duplicate source name (`409`) logged the same two errors.
+- **Root cause:** EF Core logs every failed command and save at Error before the exception reaches the unit of work, which turns unique-key and concurrency failures into `409` answers.
+- **Fix:** `PlatformDbContextFactory` logs those two EF events at Debug. Failures that aren't handled still reach `GlobalExceptionHandler`, which logs them at Error with the exception (event 1000).
+- **Verification:** `SourceAdministrationTests.Register_WithANameTakenIgnoringCase_Returns409` checks that the `409` leaves no EF Core error in the log.
+
+### IS-032: EF Core warnings in the API log
+- **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** The Compose API logged `Microsoft.EntityFrameworkCore.Query[10102]` ("row limiting operator without OrderBy") for each new combination of search filters, and `[20504]` ("no QuerySplittingBehavior configured") once per start, on the first request that loaded a person.
+- **Root cause:** 10102 comes from the capped count (D-051), which takes any 10,001 matching rows on purpose. 20504 comes from loading a person with two owned collections (roles, source grants) in one query, since Step 3, without saying that a single query is intended. Neither was wrong; both filled the log with warnings an operator would chase.
+- **Fix:** `PlatformDbContextFactory` sets `QuerySplittingBehavior.SingleQuery` explicitly and logs 10102 at Debug. Every list query orders explicitly, which its tests check.
+- **Verification:** `EventSearchTests.SearchesAndDetails_LogNoDatabaseWarnings` (no EF Core warning in the captured log after searches, details and `/me/sources`); the Compose API log after the E2E class ran against it.
+
+### IS-031: An E2E request reset under another project's load
+- **Type:** Env · **Severity:** Medium · **Status:** Workaround · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** In the final CP-05 E2E run (8 min instead of about 4), `EventInvestigationWorkflowTests.AnAuditor_…` failed after 51 s: the administrator's `GET /api/v1/events` on a fresh connection got "An existing connection was forcibly closed by the remote host"; the other 28 tests passed.
+- **Root cause:** Not found in the product: that request is a plain `403` that the matrix and E2E check everywhere else. At that time another project's test database used 106–174 % CPU of the 2-CPU Docker VM (as in IS-020), and Docker Desktop forwards published ports through that VM.
+- **Workaround:** Rerun the tier when the VM is less busy; don't stop the other project's containers. Giving Docker more CPUs (IS-020's optional fix) would remove the contention. The same load then made 9 integration tests fail while opening connections (Npgsql's 15 s default), so test connections now allow 60 s (`PostgresServerFixture.ConnectTimeoutSeconds`; tests only, the product keeps its settings).
+- **Verification:** see the rerun in the CP-05 block of ROADMAP.
+
+### IS-030: E2E tokens could expire during a slow run
+- **Type:** Flaky-test · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** None yet; found while analysing IS-031. `E2EEnvironment.AccessTokenAsync` signed each user in once per run and reused the token, but the dev realm's tokens live 300 s and the run took 8 minutes, so a late test could have sent an expired token and got `401`.
+- **Root cause:** The cache had no expiry. It exists because an admin signing in twice within one 30-second one-time-code period is refused (a reused code), and repeated failures lock the user.
+- **Fix:** Each user's token is kept with its expiry (`expires_in`) and the user signs in again when less than a minute is left, at most one test at a time per user (a semaphore). The new sign-in happens minutes after the previous one, so the one-time code is always new.
+- **Verification:** E2E tier green after the change (CP-05 block).
+
+### IS-029: Response timestamps documented with `Z`
+- **Type:** Bug (docs) · **Severity:** Low · **Status:** Fixed (2026-12-20) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** hand-off §6 and the §10 sketches showed response times such as `2026-12-19T10:15:30.123Z`, while every response since CP-03 writes `2026-12-19T10:15:30.123+00:00` (found while pinning the echoed period in `EventSearchTests.AnExplicitPeriod_IsEchoedInUtc`).
+- **Root cause:** System.Text.Json writes a `DateTimeOffset` with its offset; the doc was written before the first endpoint existed and never checked against a response.
+- **Fix:** hand-off §6 and §10 now show `+00:00` and say to parse times as ISO-8601 (both forms are UTC); requests still accept either. Contract change log row for CP-05. The API is unchanged.
+- **Verification:** `EventSearchTests.AnExplicitPeriod_IsEchoedInUtc` pins the format.
+
+### IS-028: Docker Desktop not running after a restart
+- **Type:** Env · **Severity:** Low · **Status:** Workaround · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** After the PC restarted, `docker info` failed (`dockerDesktopLinuxEngine` pipe missing), and the integration run started before the restart had no result.
+- **Root cause:** Docker Desktop on MEH-D is installed per user (`%LOCALAPPDATA%\Programs\DockerDesktop`) and doesn't start at sign-in; a background test run doesn't survive a restart (like IS-023).
+- **Workaround:** Start `%LOCALAPPDATA%\Programs\DockerDesktop\Docker Desktop.exe` (or enable "Start Docker Desktop when you sign in"), wait for `docker info`, and rerun the lost tier. No data was lost: the Compose volume survived.
+- **Verification:** Docker 29.10.1 came up within a minute; all tiers were rerun.
+
+### IS-027: A plan test expected the wrong index for a busy endpoint
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-19, before commit) · **Found:** 2026-12-19, Step 5, PC `MEH-D`
+- **Symptom:** `EventSearchPlanTests` case "one endpoint over 30 days" failed: the page used `ix_events_occurred_at_id`, not the endpoint index.
+- **Root cause:** The seeded endpoint is in about 7 % of events, so walking the time index and stopping after 50 matches is cheaper than reading the endpoint's rows and sorting. The plan was right; the expectation wasn't.
+- **Fix:** The busy-endpoint case accepts either index, and a new case with an endpoint that never occurs must use the endpoint index. Adding the severity and category indexes (D-050) widened two more cases the same way.
+- **Verification:** `EventSearchPlanTests` green (all 12 cases with both scope kinds).
+
+### IS-026: The paging-depth message followed the server's culture
+- **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
+- **Symptom:** The new `EventSearchCriteriaTests.PagingRules_AreThoseOfEveryList` got "Results are available up to item 10'000" instead of "10,000".
+- **Root cause:** `PageRequest` formatted `{MaxDepth:N0}` with the current culture. MEH-D runs `en-US` with a customized group separator (`'`), which .NET honours; a server with a German culture would have written `10.000`. Ingestion's messages already used the invariant culture; this one (from Step 3) didn't. The container image wasn't affected (invariant globalization), `dotnet run` on a host was.
+- **Fix:** `PageRequest.DepthMessage` is built once with `CultureInfo.InvariantCulture`. A search of `src/` found no other culture-dependent number format in a message.
+- **Verification:** `PagingAndAuditJsonTests.TheDepthMessage_ReadsTheSame_WhateverTheServersCulture` (de-CH, fr-FR, fa-IR) and the unit tier green.
+
+### IS-025: Integration tests starved by the seeded plan tests
+- **Type:** Flaky-test · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-19, Step 5, PC `MEH-D`
+- **Symptom:** In the first full integration run with the plan tests, `SourceStoreTests.TheRepository_LoadsKeys_AndStoresAKeyAddedToALoadedSource` and `PlatformUserStoreTests.TwoFirstSignInsAtOnce_…` failed after about 17 s with `NpgsqlException: The operation has timed out` while opening a connection. Earlier the same day, a fixture's migration connection timed out once while the Compose stack and another project's test database also ran.
+- **Root cause:** `SeededEventsFixture` generates 60,000 events and runs `VACUUM ANALYZE` in the shared PostgreSQL container, which has 2 CPUs (IS-004). Test classes run in parallel, so other classes couldn't open connections within Npgsql's 15 s timeout.
+- **Fix:** `EventSearchPlanTests` belongs to the `HeavyDatabaseWork` collection (`DisableParallelization = true`), so xUnit runs it alone after the parallel classes. Future heavy classes use the same collection.
+- **Verification:** Full integration tier 130/130 (1 min 18 s), twice.
 
 ### IS-024: Wrong expectations in two new unit tests
 - **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-19) · **Found:** 2026-12-19, Step 4, PC `MEH-D`
@@ -161,6 +233,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 - **Root cause:** On this PC the TCP **dynamic port range is 1024–15000** (`netsh int ipv4 show dynamicport tcp`); the Windows default is 49152–65535. WinNAT/Hyper-V (used by Docker Desktop and WSL) reserves blocks of ports inside the dynamic range, and these reservations can move after a reboot. At the time: 5171–5270 (includes **5173**, the usual Vite port), 5357–6057 (includes **5432**) and 50000–50059 (`netsh interface ipv4 show excludedportrange protocol=tcp`). 8080, 8081 and 5080 were free but are inside the range, so a later reboot could block them too.
 - **Workaround (in place):** this PC's git-ignored `properties/docker/.env` sets `POSTGRES_PORT=15432` (above 15000, so it can't be reserved here), and `setup-dev.ps1` was re-run so the API's user-secret uses the same port. The defaults stay 5432/8080/8081, because they work on standard setups and 8080/8081 are part of the front-end contract (`hand-off.md` §5, §11).
 - **Tooling (commit `6bca58f`):** `setup-dev.ps1` (warning) and `smoke.ps1 -Up` (stop) now detect a reserved host port (`Get-ReservedHostPorts` in `common.ps1` tells "reserved" apart from "in use") and say how to fix it.
+- **Update 2026-12-20 (Step 5):** after a restart the reservations moved to 7322–8180, which covers **8080 and 8081**, so Keycloak couldn't bind. This PC's `.env` now also sets `API_PORT=18080` and `KEYCLOAK_PORT=18081`, and `setup-dev.ps1` was re-run so `dotnet run` trusts tokens from 18081. Locally on MEH-D, the API is at `http://localhost:18080` and Keycloak at `http://localhost:18081` until the permanent fix; other PCs keep the defaults. E2E is unaffected (Testcontainers picks free ports).
 - **Front-end impact:** on this PC, port 5173 can't be used by a dev server until the range is fixed; port 3000 is also registered in Keycloak and CORS.
 - **Permanent fix (the user's call, needs an administrator):** restore the default dynamic range with `netsh int ipv4 set dynamic tcp start=49152 num=16384` and `netsh int ipv6 set dynamic tcp start=49152 num=16384`, then reboot (Recommended · Cleanest). Or keep per-PC port overrides in `.env` (Fastest).
 

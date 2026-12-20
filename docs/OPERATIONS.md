@@ -35,6 +35,12 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 2. Apply it as the owner: `psql "host=<host> dbname=observability user=observability" -v ON_ERROR_STOP=1 -f artifacts/migrations/observability-schema.sql`. Each migration runs only if it isn't applied yet, so the same script works for an empty database and for any older version, and can be run again safely.
 3. Start or restart the API. `/health/ready` returns `200` only when the schema has no pending migration; until then it returns `503`.
 
+**Migration notes.** Most migrations are quick. These ones need a quiet window:
+
+| Migration (checkpoint) | What happens | Measured |
+|---|---|---|
+| `EventSearchIndexes` (CP-05) | Adds the stored column `events.duration_sort`, which **rewrites the whole `events` table under an exclusive lock**, then builds three indexes. Ingestion requests and searches wait until it finishes; sources that time out retry, and their retries are stored once (duplicates are safe). | 71 s for 1,000,000 events on the main dev PC (Docker Desktop, 2 CPUs) |
+
 ### 1.3 Development database (Docker Compose)
 
 - `properties/docker/postgres/init/01-create-databases.sh` creates both roles, the `observability` database and Keycloak's database, but **only when the data volume is created**. After that script changes (Step 2 added `observability_app`), recreate the volume. This deletes the development data, including Keycloak's, which is imported again from the realm file:
@@ -46,6 +52,7 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 - Symptom of an old volume: the API container doesn't become healthy, and its log shows `role "observability_app" does not exist`.
 - The same goes for the **Keycloak dev realm**: Keycloak imports `realm-observability.dev.json` only while the realm doesn't exist. After the realm file changes (Step 3 added the MFA flows, the `platform-admins` group and fixed user IDs), recreate the volume as above, or delete the `observability` realm in the Keycloak admin console and restart Keycloak. Symptom of an old realm: people can sign in, but `GET /api/v1/me` shows no roles and admins are never asked for a one-time code.
 - `dotnet run --project src/ObservabilityPlatform.Api` on the host uses the same database through user-secrets (`ConnectionStrings:Platform` and `ConnectionStrings:PlatformMigrations`, set by `setup-dev.ps1`).
+- **Realistic data:** `powershell -File properties/scripts/seed.ps1 [-Events 100000] [-Days 30]` adds generated events from three seed sources (TESTING §8, D-049). It is for development databases only: it writes as the owner and bypasses ingestion.
 
 ## 2. Authentication and the first administrator
 
@@ -116,4 +123,6 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 1. Register a source named, for example, `Smoke checks`, and create a key for it (shown once).
 2. Give the key to the smoke run as `SMOKE_INGEST_KEY` (with `SMOKE_BASE_URL`). Each run stores one event in environment `smoke`.
 3. Without `SMOKE_INGEST_KEY`, that test is skipped and the smoke run stays read-only.
+4. To also check that a reported event can be found and opened (since Step 5), create a **smoke user**: an Operator whose source access is only the smoke source (user administration arrives in Step 8; until then use `Bootstrap:Users` with `AllSources=false` and the smoke source's ID). Sign it in just before the run and pass its access token as `SMOKE_ACCESS_TOKEN`. The smoke tests never sign in with a password (D-052). Without the token, the read-back test is skipped.
+5. Smoke data is easy to find and filter out: environment `smoke`, event IDs starting with `smoke-`.
 

@@ -63,6 +63,12 @@ Every technical and product decision for this project is recorded here, so that 
 | D-045 | Ingestion rate limiting | One token bucket per source (20/s, burst 40), after authentication; `429` + `Retry-After`; refusals recorded as `security.rate_limited` | Recommended · Fastest | Claude | Accepted |
 | D-046 | Bulk event insert | One `INSERT … SELECT FROM unnest(…) ORDER BY eventId ON CONFLICT DO NOTHING RETURNING id` per submission, retried up to 3 times on `40P01`/`40001` | Recommended · Fastest | Claude | Accepted |
 | D-047 | Access rules in the OpenAPI document | `Bearer` and `ApiKey` schemes; each operation names its scheme, plus `x-required-permission` and `x-requires-mfa` | Recommended · Cleanest | Claude | Accepted |
+| D-048 | Event search contract | Strict ISO times with an offset; repeated parameters for several values (OR within a filter, AND across filters); exact match on the normalized endpoint and the correlation ID; every error at once under its parameter; out-of-scope and unknown `sourceId` get the same `400`; exception message and stack trace only with the details permission | Recommended · Cleanest | Claude | Accepted |
+| D-049 | Development seed data | `seed.ps1` runs `properties/testing/seed/events.sql` in the Compose database: deterministic SQL-generated events for three fixed sources; the plan tests run the same script | Recommended · Fastest | Claude | Accepted |
+| D-050 | Search indexes, checked with `EXPLAIN` | Add `(severity, occurred_at DESC)`, `(error_category, occurred_at DESC)` (partial) and a stored `duration_sort` column with `(duration_sort DESC, occurred_at DESC, id DESC)`; plan tests pin the indexes | Recommended | Claude | Accepted |
+| D-051 | Capped total count | Count at most 10,000 matches (the paging depth); `totalCountCapped: true` beyond it | Recommended · Fastest | Claude | Accepted |
+| D-052 | Smoke read-back credentials | The smoke run reads its event back with a smoke user's access token obtained just before the run (`SMOKE_ACCESS_TOKEN`), never a password grant; skipped without it | Recommended · Cleanest | Claude | Accepted |
+| D-053 | Sources a person can see | `GET /api/v1/me/sources`: any signed-in person gets the sources in their own scope (ID, name, status), by name, paged; the choices for source filters without `sources.read` | Recommended · Cleanest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -337,3 +343,49 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-047: Access rules in the OpenAPI document
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 4) · **Labels:** Recommended · Cleanest
 - **Decision:** The document declares two security schemes, `Bearer` (HTTP bearer, JWT) for people and `ApiKey` (the `Authorization` header) for sources. Each protected operation lists the one scheme its policy accepts; permission-protected operations also carry `x-required-permission` and `x-requires-mfa`. Public operations have no requirement. Generated clients and the Scalar reference therefore know how to call each operation.
+
+### D-048: Event search contract
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 5) · **Labels:** Recommended · Cleanest
+- **Decision:** `GET /api/v1/events` takes `from`, `to`, `severity`, `errorCategory`, `sourceId`, `endpoint`, `correlationId`, `sort`, `page` and `pageSize`.
+  - **Times** must carry an offset or `Z` (minutes, seconds or up to 7 decimals); in a query string `+` must be sent as `%2B`, and the error message says so. The period defaults to the last 24 hours, may not exceed 30 days, is half-open and is echoed in UTC as `period`.
+  - **Several values** of one filter are sent by repeating the parameter (`severity=Error&severity=Critical`, the OpenAPI default) and add up (OR); different filters must all match (AND). Enum names are case-insensitive; blank values count as not given; values are trimmed.
+  - **Endpoint** goes through the same normalization as ingestion, then must match exactly (`get /api/orders/42` finds `GET /api/orders/{id}`). **Correlation ID** matches exactly, case-sensitively.
+  - **Sort** `Newest` (default: `occurred_at DESC, id DESC`) or `Longest` (duration first, events without one last, then newest).
+  - **Errors:** every invalid value is reported at once as `400 validation-failed`, each under its parameter; a `page` that isn't a number is the generic `400 bad-request` (it fails before the handler).
+  - **Scope:** at most 50 `sourceId` values. One outside the person's scope gets the same message as one that doesn't exist, so source IDs can't be probed; for people with all sources the IDs are looked up. Out-of-scope and unknown event IDs both answer `404`.
+  - **Details:** without `events.read-exception-details`, the exception's `message` and `stackTrace` are `null` and `exceptionDetailsHidden` is `true`; `type` and `location` stay (D-036).
+  - **List items** carry `hasException` and `exceptionType`, so a list shows what failed without opening each event. `environment` is `null` when the sender gave none (stored as `''`).
+  - **Shared building blocks** for Steps 6–8: `SourceScope` (from `SignedInUser.Scope`), `WithinScope` (adds `source_id = ANY(@ids)` to a query) and `SourceFilter` (checks requested sources).
+- **Rejected:** comma-separated values (`severity=Error,Critical`: not what OpenAPI clients and ASP.NET binding produce by default); prefix or pattern matching on endpoints (needs a trigram index; the normalized exact match covers "by endpoint"); `403` for an out-of-scope source filter (would confirm that the source exists).
+
+### D-049: Development seed data
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 5) · **Labels:** Recommended · Fastest
+- **Decision:** `properties/scripts/seed.ps1 [-Events 100000] [-Days 30] [-RandomSeed 0.42]` starts the Compose database if needed and runs `properties/testing/seed/events.sql` as the schema owner, then `VACUUM (ANALYZE)`. The SQL creates three sources with fixed IDs (`Seed Orders API`, `Seed Payments API`, `Seed Inventory Worker`) and generates events in one statement: daily traffic shape, severities about 80/12/7/1 %, realistic endpoints, statuses, durations (`random_normal`), categories, exceptions on most failures, correlation IDs and a few redactions. The same seed gives the same data; a new run adds new events (fresh `eventId`s). Rows follow the domain rules (normalized endpoints, fingerprints computed as in `Signature.Fingerprint`, UUIDv7 IDs) and are inserted in time order. Exception events get no incident (Step 6 links them). 1,000,000 events take about 4 minutes on the main dev PC. The integration plan tests run the same script with 60,000 events and check that the rows are what the platform would store.
+- **Rejected:** seeding through the ingestion API (it refuses events older than 7 days, and the per-source rate limit makes a million events take hours); a C# generator (slower, and the SQL is one statement anyone can read).
+
+### D-050: Search indexes, checked with `EXPLAIN`
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 5) · **Labels:** Recommended
+- **Decision:** Measured with `EXPLAIN ANALYZE` on 1,000,000 seeded events over 30 days (ARCHITECTURE §6.1). The Step 2 indexes served most searches in milliseconds; two shapes were slow: counting errors over 30 days (781 ms, sequential scan) and the longest events over 30 days (2.9 s, sequential scan plus sort). Added:
+  - `ix_events_severity_occurred_at (severity, occurred_at DESC)`;
+  - `ix_events_error_category_occurred_at (error_category, occurred_at DESC) WHERE error_category IS NOT NULL`;
+  - a stored generated column `duration_sort = COALESCE(duration_ms, -1)` with `ix_events_duration_sort_occurred_at_id (duration_sort DESC, occurred_at DESC, id DESC)`, so "longest first, then newest" is one index scan. A stored column, not an expression index, because EF Core orders by it directly and PostgreSQL 18 can't index virtual generated columns.
+- **Result:** every measured search now takes at most about 33 ms at 1,000,000 events; the longest events over 30 days went from 2.9 s to 0.08 ms, and the capped error count from 781 ms to 12 ms (ARCHITECTURE §6.1). The migration rewrites `events` once (71 s at 1,000,000 events on the dev PC, OPERATIONS §1.2).
+- **Guarded by:** `EventSearchPlanTests` (integration) seed 60,000 events and check, for each search shape and both scope kinds, that the page is read through an accepted index and never by a sequential scan of `events`, and that the count is a bounded `Limit` under an `Aggregate`.
+- **Rejected:** an index per filter combination (slower ingestion for little gain); BRIN on `occurred_at` (cheap range scans but no ordering for the page).
+
+### D-051: Capped total count
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-19 (Step 5) · **Labels:** Recommended · Fastest
+- **Decision:** The search counts at most 10,000 matches (`count(*)` over the filter with `LIMIT 10001`), the same number as the paging depth (D-019). Beyond it `totalCount` is 10,000 and `totalCountCapped` is `true`, which the UI shows as "10,000+"; `totalPages` comes from the capped count, so every page it promises can be read. A unit test pins `MaxTotalCount == PageRequest.MaxDepth`.
+- **Why:** counting every match over 30 days took 0.5–0.8 s at 1,000,000 events and grows with the table; the cap bounds it.
+- **Rejected:** an estimate from the planner or `pg_class.reltuples` (wrong as soon as filters apply); no total at all (the UI needs "page X of Y").
+
+### D-052: Smoke read-back with a pre-obtained token
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 5) · **Labels:** Recommended · Cleanest
+- **Decision:** The smoke test that reads its own event back (search by a fresh correlation ID, then open it) acts as a **smoke user**: an Operator limited to the smoke source. The run receives that user's access token in `SMOKE_ACCESS_TOKEN`, obtained by whatever runs the smoke tests (a pipeline step, an operator), just before the run. The smoke project never holds a password, a client secret or a sign-in flow, and the test is skipped without the token, so a smoke run stays safe for any environment.
+- **Rejected:** a password (direct-access) grant from the smoke tests (needs a realm client that allows it in production, and a stored password); a client-credentials service account (people endpoints only accept people, D-012).
+
+### D-053: Sources a person can see
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 5) · **Labels:** Recommended · Cleanest
+- **Decision:** `GET /api/v1/me/sources` (policy: any active signed-in person) lists the sources inside the caller's scope as `{ id, name, status }`, ordered by name ignoring case, then ID, and paged like every list (D-019). Disabled and revoked sources are included with their status, because their events stay searchable. A person without sources gets an empty list. It sits under `/me` because it describes the caller's own access, next to `sourceScope` in `GET /me`, which has IDs but no names.
+- **Why:** filtering events (and later incidents and metrics) by source needs source names, but `GET /admin/sources` requires `sources.read`, which Operators and Auditors don't have. Found while writing the CP-05 hand-off.
+- **Rejected:** names inside `GET /me` (unbounded for people with every source, and `/me` is read on every page load); giving `sources.read` to investigators (it also shows keys and administrative fields); building the choices from search results only (sources without recent events couldn't be chosen).

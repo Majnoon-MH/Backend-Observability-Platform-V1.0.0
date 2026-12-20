@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 5, Event investigation (search and details) (⬜ next) |
-| **Branch** | `step/05-event-search` (create it from `main`) |
-| **Last checkpoint** | CP-04 (2026-12-19, tag `cp-04`, local only) |
-| **Next action** | Start Step 5 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG session 4): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers; build the API image once before E2E (IS-020) and write long runs to a log file (IS-023). |
-| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose PostgreSQL port is 15432. On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
+| **Step** | 6, Incident grouping and review workflow (⬜ next) |
+| **Branch** | `step/06-incidents` (create it from `main`) |
+| **Last checkpoint** | CP-05 (2026-12-20, tag `cp-05`, local only) |
+| **Next action** | Start Step 6 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081 (Windows reserved the defaults). On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
 
 ---
 
@@ -29,7 +29,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 2 | Domain model and persistence | §4, F2, F4, F5, F7, F8 (model) | M | ✅ | CP-02 |
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ✅ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ✅ | CP-04 |
-| 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ⬜ | CP-05 |
+| 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ✅ | CP-05 |
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ⬜ | CP-06 |
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ⬜ | CP-07 |
 | 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ⬜ | CP-08 |
@@ -193,19 +193,22 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/05-event-search` · **Spec:** F2, F3, Workflow B (events) · **Acceptance:** AC-04, AC-05, AC-06, AC-07, AC-08
 
 **Tasks**
-- [ ] `GET /api/v1/events`: `from`/`to` (default last 24 h, max 30 days), `severity` (multiple values), `endpoint`, `errorCategory` (multiple), `sourceId` (multiple, inside scope), `correlationId`; sort `newest` (default) or `longest`; `page`/`pageSize` (50 default, 200 max, depth cap); `totalCount`; the effective period echoed back
-- [ ] Filter validation as ProblemDetails with per-field errors (never misleading results)
-- [ ] `GET /api/v1/events/{id}`: exception details only with `events.read-exception-details`; `404` outside scope
-- [ ] Source-scope query filter (all sources or the explicit list, from `SignedInUser`) shared by every event, incident and metrics query (moved from Step 3, which shipped the rule itself)
-- [ ] Seed script for a realistic dataset; indexes verified with `EXPLAIN`, with results noted in ARCHITECTURE §6
+- [x] `GET /api/v1/events`: `from`/`to` (default last 24 h, max 30 days), `severity` (multiple values), `endpoint`, `errorCategory` (multiple), `sourceId` (multiple, inside scope), `correlationId`; sort `newest` (default) or `longest`; `page`/`pageSize` (50 default, 200 max, depth cap); `totalCount` (capped at 10,000 with `totalCountCapped`, D-051); the effective period echoed back (D-048)
+- [x] Filter validation as ProblemDetails with per-field errors (never misleading results)
+- [x] `GET /api/v1/events/{id}`: exception details only with `events.read-exception-details`; `404` outside scope
+- [x] Source-scope query filter (all sources or the explicit list, from `SignedInUser`) shared by every event, incident and metrics query (moved from Step 3, which shipped the rule itself): `SourceScope`, `WithinScope`, `SourceFilter`
+- [x] Seed script for a realistic dataset (D-049); indexes verified with `EXPLAIN`, with results noted in ARCHITECTURE §6.1 (three indexes added, D-050)
+- [x] *Added during the step:* `GET /api/v1/me/sources`, the sources a person can see, for source filters (D-053); smoke read-back with a smoke user's token (D-052)
 
 **Tests:** unit (filter parsing and validation branches) · integration (filter correctness, ordering, paging, scope) · functional (every filter and combinations, invalid values, permission-gated details, IDOR) · E2E (Workflow B, events part).
 
-**Checkpoint CP-05**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-05**: ✅ reached
+- Date: 2026-12-20 · Tag: `cp-05` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,203/1,203 · integration 131/131 · functional 250/250 (the authorization matrix now has 130 cases: 13 endpoints × 10 callers) · e2e 29/29 (production image + Keycloak, run alone: Workflow B's event part, plus Workflow A, sign-ins and the realm) · smoke 7/7 against the Compose stack, with a smoke key and the dev operator's token, so the read-back ran too.
+- Coverage: overall line 99.94% / branch 98.52% (gates 85/80) · critical Ingestion 100.00% / 98.35% · Domain 100.00% / 99.65% · Identity and access 100.00% / 96.60% (now also gating the source-scope classes) · Audit writer 99.48% / 97.62% (gates 95/90).
+- Measurements: `EXPLAIN ANALYZE` on 1,002,003 seeded events (ARCHITECTURE §6.1): every search shape takes at most about 33 ms after the new indexes; the longest-first page over 30 days went from 2,887 ms to 0.08 ms and the capped error count over 30 days from 781 ms to 12 ms. Applying the migration to that database took 71 s (OPERATIONS §1.2).
+- Exit criteria checked: each filter alone and combined returns exactly the matching events, newest (or longest) first; every invalid value is explained under its parameter (`400`), never a misleading result; details show the exception's message and stack trace only with `events.read-exception-details`; a person limited to some sources can neither see nor probe the others (`404` for events, the same `400` message for sources); `/me/sources` lists exactly the person's sources; plan tests prove that every search shape reads its page through an index.
+- Notes: D-048 to D-053 were decided by Claude with the Recommended options (the user's standing instruction). IS-025 to IS-033 were logged; the last E2E failures came from another project's tests saturating the Docker VM (IS-031) and passed when run alone. Contract: event search and details and `GET /me/sources` are real (hand-off §13); response times are documented as `+00:00` (IS-029). The Compose database holds about 1,000,000 seeded events plus E2E and smoke data.
 
 ---
 
