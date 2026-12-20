@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The backend (C# / .NET 10) of a self-hosted **Backend Observability & Operations Platform**. Backend apps send events; the platform stores them safely, groups repeated exceptions into incidents with a review workflow, offers search and summary metrics, and enforces strict access control and audit. The product spec is `docs/Features.md`. The web front-end is built by a **separate agent** from `docs/hand-off.md`.
 
-**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since CP-03 people sign in with Keycloak tokens and sources with API keys (`GET /api/v1/me`, source administration); since CP-04 sources report events (`POST /api/v1/ingest/events`); since CP-05 people search and open events (`GET /api/v1/events`, `/events/{id}`, `/me/sources`); since CP-06 exception events are grouped into incidents at ingestion and people review them (`/api/v1/incidents…`).
+**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since CP-03 people sign in with Keycloak tokens and sources with API keys (`GET /api/v1/me`, source administration); since CP-04 sources report events (`POST /api/v1/ingest/events`); since CP-05 people search and open events (`GET /api/v1/events`, `/events/{id}`, `/me/sources`); since CP-06 exception events are grouped into incidents at ingestion and people review them (`/api/v1/incidents…`); since CP-07 there is a summary (`/api/v1/metrics/summary`, HybridCache).
 
 ## Start of every session (work may continue on another PC)
 

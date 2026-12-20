@@ -2,6 +2,7 @@ using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
 using ObservabilityPlatform.Application.Incidents;
+using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Contracts.Administration;
@@ -9,6 +10,7 @@ using ObservabilityPlatform.Contracts.Common;
 using ObservabilityPlatform.Contracts.Events;
 using ObservabilityPlatform.Contracts.Identity;
 using ObservabilityPlatform.Contracts.Incidents;
+using ObservabilityPlatform.Contracts.Metrics;
 using ObservabilityPlatform.Domain.Audit;
 using ObservabilityPlatform.Domain.Common;
 using ObservabilityPlatform.Domain.Identity;
@@ -221,4 +223,22 @@ internal sealed class FakeIncidentQueries(InMemoryIncidents incidents) : IIncide
         incident.StatusChangedAt,
         StatusChangedBy: null,
         IncidentMapping.AllowedNext(incident.Status));
+}
+
+/// <summary>Remembers each summary request and answers with an empty summary of the period.</summary>
+internal sealed class FakeMetricsQueries : IMetricsQueries
+{
+    public List<(MetricsCriteria Criteria, SourceScope Scope)> Requests { get; } = [];
+
+    public Task<MetricsSummary> SummaryAsync(MetricsCriteria criteria, SourceScope scope, CancellationToken cancellationToken)
+    {
+        Requests.Add((criteria, scope));
+        return Task.FromResult(new MetricsSummary(
+            new Period(criteria.Period.From, criteria.Period.To),
+            criteria.Period.To,
+            FromCache: false,
+            new Dictionary<string, long>(StringComparer.Ordinal),
+            [],
+            new RequestDuration(null, 0)));
+    }
 }

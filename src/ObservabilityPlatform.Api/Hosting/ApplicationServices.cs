@@ -3,6 +3,7 @@ using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
 using ObservabilityPlatform.Application.Incidents;
+using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Application.Ingestion;
@@ -53,6 +54,7 @@ internal static class ApplicationServices
         services.AddScoped<ListIncidentEventsHandler>();
         services.AddScoped<GetIncidentHistoryHandler>();
         services.AddScoped<ChangeIncidentStatusHandler>();
+        services.AddScoped<MetricsSummaryHandler>();
         return services;
     }
 }

@@ -126,3 +126,11 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 4. To also check that a reported event can be found and opened (since Step 5), create a **smoke user**: an Operator whose source access is only the smoke source (user administration arrives in Step 8; until then use `Bootstrap:Users` with `AllSources=false` and the smoke source's ID). Sign it in just before the run and pass its access token as `SMOKE_ACCESS_TOKEN`. The smoke tests never sign in with a password (D-052). Without the token, the read-back test is skipped.
 5. Smoke data is easy to find and filter out: environment `smoke`, event IDs starting with `smoke-`.
 
+## 4. Summary metrics
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Metrics:CacheSeconds` | `30` | How long a computed summary is reused for the same period, scope and sources (1–3,600). The API refuses to start with another value. |
+
+- Each API instance keeps its own in-memory cache (D-058). A summary can be up to `CacheSeconds` old; its `generatedAt` and `fromCache` say so, and `refresh=true` computes it again.
+- The three aggregates read every event of the period (counts can't stop early). Measured times are in ARCHITECTURE §7.6; Step 10 checks the targets of ARCHITECTURE §11.

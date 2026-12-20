@@ -327,11 +327,14 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 
 `GET /events/{id}` loads the event within the scope (`404` otherwise) and maps it to `EventDetails`: without `events.read-exception-details`, the exception's message and stack trace are left out and `exceptionDetailsHidden` is `true`.
 
-### 7.6 Summary metrics (F6, D-018)
+### 7.6 Summary metrics (F6, D-018, D-057, D-058)
 
-- A period is validated (default last 24 h, max 30 days), then three aggregate queries run in a single read transaction, so they all see the same snapshot.
-- `eventsBySeverity` includes every severity, zero-filled. `topFailingEndpoints` lists at most 10 endpoints ranked by `Error + Critical` count, with ties broken by endpoint name. `requestDuration` reports `p95Ms` and `sampleSize` over events with a duration.
-- The result is cached for a short time per `(period, scope)`. `refresh=true` recomputes it. The response always includes `period`, `generatedAt` and `fromCache`.
+- `MetricsCriteria.Parse` checks the period (default: the 24 hours ending at the **next whole minute**, so requests within a minute share a result; at most 30 days) and the chosen sources; `SourceFilter` checks those against the person's scope.
+- `MetricsQueries` sends three aggregates as **one batch in one read-only `REPEATABLE READ` transaction**, so they describe the same snapshot, all with the same filter (period, scope, chosen sources): counts by severity; the top 10 endpoints by Error + Critical count (`ORDER BY errors DESC, endpoint COLLATE "C"`); `percentile_cont(0.95)` and `count` over `duration_ms`.
+- `eventsBySeverity` includes every severity, zero-filled. `topFailingEndpoints` lists at most 10 endpoints. `requestDuration.p95Ms` is `null` when no event in the period has a duration.
+- The result is kept in `HybridCache` for `Metrics:CacheSeconds` (default 30 s), keyed by the exact period, a hash of the scope and a hash of the chosen sources. `refresh=true` recomputes it and replaces the entry. The response always includes `period`, `generatedAt` (when it was computed) and `fromCache`.
+- Wording (F6): names and descriptions describe reported events and never claim availability or health.
+- **Measured (Step 7, 1,002,011 seeded events over 30 days, Docker Desktop with 2 CPUs, another project's load on the same VM):** with a warm cache the three queries take 40 + 11 + 46 ms for 24 hours and 377 + 1,227 + 562 ms (about 2.2 s) for 30 days. Cold, the first 30-day run took 2.7 s, 20.8 s and 1.0 s: the failing-endpoint query reads the Error and Critical rows from the table, which was not in memory. The percentile reads only `ix_events_duration_sort_occurred_at_id` (`duration_sort >= 0` is exactly "has a duration") and sorts in memory thanks to `SET LOCAL work_mem = '64MB'`; before those two changes it took 6–8.6 s. The cache hides these times for repeated views; Step 10 measures the 10M-event target (§11) and decides between a covering index for failures and hourly rollups (D-018's scaling path).
 
 ## 8. API surface (planned, `/api/v1`)
 
@@ -345,7 +348,7 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | Incidents | `GET /incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/events` | `incidents.read` | 6 |
 | Incidents | `GET /incidents/{id}/history` | `incidents.read-history` | 6 |
 | Incidents | `POST /incidents/{id}/status-changes` | `incidents.change-status` | 6 |
-| Metrics | `GET /metrics/summary` | `metrics.read` | 7 |
+| Metrics | `GET /metrics/summary` (`from`, `to`, `sourceId`, `refresh`; D-057) | `metrics.read` | 7 |
 | Sources | `GET/POST /admin/sources` (list: `status`, `page`, `pageSize`), `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable`, `/enable`, `/revoke` | `sources.read` / `sources.manage` + MFA | 3 |
 | Source keys | `POST /admin/sources/{id}/keys` (secret returned once), `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its public `keyId`) | `sources.manage` + MFA | 3 |
 | Users | `GET /admin/users`, `GET /admin/users/{id}`, `PUT /admin/users/{id}/roles`, `PUT /admin/users/{id}/source-access`, `POST /admin/users/{id}/disable`, `/enable` | `users.read` / `users.manage` (+ `users.manage-privileged` for admin roles) + MFA | 8 |
@@ -459,7 +462,7 @@ These are targets to measure in Step 10, **not claims**:
 | One API instance (in-memory rate limits and cache) | Redis-backed rate limiting and HybridCache L2 |
 | One `events` table | Monthly time partitions; retention by dropping partitions (P3) |
 | Synchronous ingestion | Durable queue (outbox or broker) between receive and store |
-| On-demand metrics | Hourly rollup tables |
+| On-demand metrics (30 days at 1M events: about 2 s warm, much more cold; §7.6) | A covering index for failures, then hourly rollup tables (decided in Step 10) |
 | Offset paging | Keyset paging |
 | Fingerprints can merge different root causes (spec F4) | Users inspect individual events; a smarter signature later |
 | Sign-in failures visible only in Keycloak | P-005: pull them in through the Keycloak Admin API |

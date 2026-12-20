@@ -45,7 +45,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 | **CP-04** ✅ | Event ingestion (only for generating test data; the UI doesn't call it) | **Reached 2026-12-19.** Use it to seed realistic data (§11) |
 | **CP-05** ✅ | **Events** list, filters and details | **Reached 2026-12-20.** Real data from the seed script (§11) |
 | **CP-06** ✅ | **Incidents** list, details, related events, status changes and history | **Reached 2026-12-20.** The seed script creates incidents too (§11) |
-| **CP-07** | **Overview** summary metrics | |
+| **CP-07** ✅ | **Overview** summary metrics | **Reached 2026-12-20** |
 | **CP-08** | **Users** administration, **audit** log, **security activity** | |
 | **CP-10** | Contract frozen as `v1` (OpenAPI snapshot published in `docs/api/`) | Breaking changes after this need a new version |
 
@@ -68,6 +68,7 @@ Before a checkpoint is reached, build that area against **mocks** that follow th
 | D-053 | `GET /me/sources` gives the source picker's choices (the user's own sources) | Decided |
 | D-055 | Incident list filters and orders, `allowedNextStatuses`, `expectedVersion` with `409` answers, history newest first | Decided |
 | D-056 | Response times are UTC written as `+00:00`; parse them as ISO-8601 | Decided |
+| D-057 | Summary metrics: default period ends at the next whole minute, zero-filled severities, top 10 failing endpoints, p95 with sample size | Decided |
 | **P-006** | **Token handling in the browser:** BFF with cookies (Recommended · Cleanest) or browser-only front-end with PKCE and tokens in memory (Fastest) | **Open: ask the user before building auth** |
 | **P-007** | **Where the front-end code lives:** separate repository (Recommended · Cleanest) or `src/web/` in this repository (Fastest) | **Open: ask the user first** |
 
@@ -135,7 +136,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | Screen | Endpoints (planned) | Permission | Checkpoint |
 |---|---|---|---|
 | Sign-in, profile, sign-out | OIDC + `GET /me` | any signed-in user | CP-03 ✅ |
-| **Overview** | `GET /metrics/summary` | `metrics.read` | CP-07 |
+| **Overview** | `GET /metrics/summary` | `metrics.read` | CP-07 ✅ |
 | **Events** list | `GET /events`; source filter choices from `GET /me/sources` | `events.read` | CP-05 ✅ |
 | **Event details** | `GET /events/{id}` | `events.read` (+ details permission) | CP-05 ✅ |
 | **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 ✅ |
@@ -181,6 +182,8 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 
 **Overview (F6)**
 - Always show the **exact period** the numbers cover, plus "generated at …" and whether the result came from the cache (`fromCache`). The **Refresh** button calls with `refresh=true`.
+- **Real since CP-07 (D-057, D-058):** `GET /metrics/summary?from&to&sourceId&refresh`. Without `to`, the period is the 24 hours ending at the **next whole minute**, so it can end slightly in the future; show the period the answer echoes, not the one you asked for. Results are reused for up to 30 s (server setting) for the same period and sources; `generatedAt` is when they were computed. `sourceId` works as in the events list (repeat, your own sources only).
+- **Drill-down:** a leading endpoint links to the events list with the same period, `endpoint` and `severity=Error&severity=Critical` (its count equals `errorCount`) and to the incidents list with that `endpoint`; a severity count links to the events list with that `severity`.
 - Show `p95Ms` together with its `sampleSize` ("p95 of N requests"). With 0 samples, show "no request durations in this period", not 0 ms.
 - Never label it as "health" or "availability". Every number links to the matching filtered events or incidents.
 
@@ -249,11 +252,11 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 // GET /api/v1/incidents/{id}/events?page=1&pageSize=50   (newest first; items as in GET /events)
 { "items": [ … ], "page": 1, "pageSize": 50, "totalCount": 1840, "totalPages": 37, "totalCountCapped": false }
 
-// GET /api/v1/metrics/summary?from=…&to=…
-{ "period": { "from": "…", "to": "…" }, "generatedAt": "…", "fromCache": false,
-  "eventsBySeverity": { "Information": 9120, "Warning": 310, "Error": 95, "Critical": 4 },
-  "topFailingEndpoints": [ { "endpoint": "POST /api/orders", "errorCount": 61 } ],
-  "requestDuration": { "p95Ms": 812.5, "sampleSize": 10342 } }
+// GET /api/v1/metrics/summary?from=…&to=…&sourceId=…&refresh=false   (real since CP-07)
+{ "period": { "from": "2026-12-19T10:16:00+00:00", "to": "2026-12-20T10:16:00+00:00" }, "generatedAt": "…", "fromCache": false,
+  "eventsBySeverity": { "Information": 9120, "Warning": 310, "Error": 95, "Critical": 4 },   // always all four, in this order
+  "topFailingEndpoints": [ { "endpoint": "POST /api/orders", "errorCount": 61 } ],      // at most 10; Error + Critical
+  "requestDuration": { "p95Ms": 812.5, "sampleSize": 10342 } }                          // p95Ms null when sampleSize is 0
 
 // GET /api/v1/admin/sources?status=Active&page=1&pageSize=50   (real since CP-03)
 { "items": [ { "id": "0193…", "name": "Orders API", "description": "Takes and tracks orders.", "status": "Active",
@@ -334,6 +337,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-03 | **First real endpoints:** `GET /me` and source administration (§8, §10 sketches now real). MFA is recognized from `amr` (D-037), with **no `acr_values` step-up**: on `mfa-required`, offer a new sign-in (§5). New people get no roles (§5). The key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke` with the key's `id` (not its public `keyId`). `401` answers carry `WWW-Authenticate: Bearer`. Auditors don't get exception details (D-036). Dev users: `e2e-admin-nootp` added; TOTP keys for the dev admins in §11. **Recreate the local volume once** so Keycloak imports the new realm (§11). |
 | 2026-12-20 | CP-05 | **Events are real:** `GET /api/v1/events` and `GET /api/v1/events/{id}` (§8, rules in §9, payloads in §10). Compared with the planned sketch: list items add `exceptionType`; the response adds `totalCountCapped` (the count stops at 10,000); `environment` and other optional fields are `null` when the sender gave none; `incidentId` stays `null` until CP-06; several values are sent by repeating a parameter; `sort` is `Newest` or `Longest`. Without `events.read-exception-details`, `exception.message` and `exception.stackTrace` are `null` and `exceptionDetailsHidden` is `true`. **Correction:** response times are UTC written as `+00:00`, not `Z` (§6, since CP-03; backend IS-029). New `GET /api/v1/me/sources` for the source picker (§9, §10; D-053). Seed script for realistic data (§11). |
 | 2026-12-20 | CP-06 | **Incidents are real:** `GET /api/v1/incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history` and `POST /incidents/{id}/status-changes` (§8; rules in §9; payloads in §10; D-055). Compared with the sketch: list responses are paged objects; details add `statusChangedAt`, `statusChangedBy` and `allowedNextStatuses`; `exceptionType`, `location`, `environment` and `endpoint` are `null` when unknown; the related-events list has `totalCountCapped`. Event list items now carry their `incidentId` for new exception events. The seed script also creates incidents. |
+| 2026-12-20 | CP-07 | **Summary metrics are real:** `GET /api/v1/metrics/summary` (§8, rules in §9, payload in §10; D-057, D-058). As sketched, plus: the default period ends at the next whole minute; `sourceId` narrows the summary to some of your sources; `refresh=true` recomputes; `p95Ms` is `null` without durations; ties among failing endpoints are ordered by name, byte by byte. |
 
 ## 14. Open requests (front-end → backend)
 

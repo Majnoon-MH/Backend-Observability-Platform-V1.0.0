@@ -142,6 +142,12 @@ public sealed class StartupTests(PostgresServerFixture server)
         review.GetProperty("x-requires-mfa").GetBoolean().ShouldBeFalse();
         review.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldContain("409");
 
+        var summary = Operation(openApi, "/api/v1/metrics/summary", "get");
+        summary.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.MetricsRead);
+        summary.GetProperty("description").GetString().ShouldNotBeNull().ShouldContain("not a measure of availability or health");
+        summary.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString())
+            .ShouldBe(["from", "to", "sourceId", "refresh"]);
+
         var me = Operation(openApi, "/api/v1/me", "get");
         SchemesOf(me).ShouldBe(["Bearer"]);
         me.TryGetProperty("x-required-permission", out _).ShouldBeFalse();
