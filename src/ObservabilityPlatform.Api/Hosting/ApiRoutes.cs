@@ -1,10 +1,11 @@
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Api.Administration;
+using ObservabilityPlatform.Api.Audit;
 using ObservabilityPlatform.Api.Events;
-using ObservabilityPlatform.Api.Incidents;
-using ObservabilityPlatform.Api.Metrics;
 using ObservabilityPlatform.Api.Identity;
+using ObservabilityPlatform.Api.Incidents;
 using ObservabilityPlatform.Api.Ingestion;
+using ObservabilityPlatform.Api.Metrics;
 
 namespace ObservabilityPlatform.Api.Hosting;
 
@@ -21,6 +22,8 @@ public static class ApiRoutes
         api.MapEventEndpoints();
         api.MapIncidentEndpoints();
         api.MapMetricsEndpoints();
+        api.MapUserEndpoints();
+        api.MapAuditEndpoints();
         api.MapIngestionEndpoints(app.Services.GetRequiredService<IOptions<RequestLimitSettings>>().Value);
         return app;
     }

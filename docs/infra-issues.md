@@ -15,6 +15,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-037 | Drive C: of MEH-D filled up: Docker Desktop's engine stopped answering and no command could run | Env | High | Open (needs the user: free space on C:) | 2026-12-20 · Step 8 · MEH-D |
 | IS-036 | A plan test expected the summary's percentile to use the duration index on the 60,000-event seed; there the planner rightly reads the small table | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 7 · MEH-D |
 | IS-035 | The summary's 95th percentile took 6–8.6 s over 30 days at 1M events (whole-table scan, sort spilled to disk) | Bug (performance) | Medium | Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 | 2026-12-20 · Step 7 · MEH-D |
 | IS-034 | Five new Step 6 tests had wrong expectations (a test model counted a re-sent event twice, a dictionary compared in order, list order and review timing assumed wrongly, a changed stored event) | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 6 · MEH-D |
@@ -53,6 +54,13 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-037: Drive C: full on MEH-D
+- **Type:** Env · **Severity:** High · **Status:** Open (needs the user) · **Found:** 2026-12-20, Step 8, PC `MEH-D`
+- **Symptom:** During Step 8, every container test failed with `DockerUnavailableException`, `docker info` and `docker version` hung for minutes, and then no shell command could start at all: "this computer's disk is full (ENOSPC) on the volume holding C:\Users\mehdm\AppData\Local\Temp\claude".
+- **Root cause (likely):** Drive C: ran out of space. Docker Desktop keeps its VM disk (`docker_data.vhdx`/WSL) on C:, so when it can't grow, the engine stops answering. Today's work added to it: about ten image builds of the API (old layers and build cache stay until pruned), a Compose database with 1,000,000 seeded events (about 700 MB in its volume), Testcontainers runs, and a Docker Desktop update that was downloaded in the background. Another project's test runs used the same Docker VM.
+- **What is needed (the user's call; nothing was deleted):** free space on C:, for example by removing unused Docker data from Docker Desktop (Troubleshoot → Clean / purge data, or `docker builder prune` and `docker image prune` once the engine answers; both remove only data that can be rebuilt, but they also affect the other project's images), by moving Docker Desktop's disk image to drive D: (Settings → Resources → Advanced → Disk image location), or by freeing other space on C:. Then restart Docker Desktop if `docker info` still hangs.
+- **State of the work:** Step 8 is uncommitted in the working tree of `step/08-admin-audit` (ROADMAP ▶ Current position lists what is done and what is left). Nothing was lost.
 
 ### IS-036: A plan test that only holds on large tables
 - **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 7, PC `MEH-D`

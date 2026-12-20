@@ -30,6 +30,9 @@ public sealed record DomainError(string Code, string Message, string? Target = n
 
     public static DomainError NotFound(string message) => new(DomainErrorCodes.NotFound, message);
 
+    /// <summary>The person may not do this to this record, whatever their permissions say (privilege rules, D-060).</summary>
+    public static DomainError Forbidden(string message) => new(DomainErrorCodes.Forbidden, message);
+
     /// <summary>The errors per input: <see cref="Details"/> when there are several, otherwise this error.</summary>
     public IReadOnlyList<DomainError> Flatten() => Details.Count > 0 ? Details : [this];
 }
@@ -42,7 +45,8 @@ public static class DomainErrorCodes
     public const string Conflict = "conflict";
     public const string ConcurrencyConflict = "concurrency-conflict";
     public const string InvalidStatusTransition = "invalid-status-transition";
+    public const string Forbidden = "forbidden";
 
     public static IReadOnlyList<string> All { get; } =
-        [ValidationFailed, NotFound, Conflict, ConcurrencyConflict, InvalidStatusTransition];
+        [ValidationFailed, NotFound, Conflict, ConcurrencyConflict, InvalidStatusTransition, Forbidden];
 }

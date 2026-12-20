@@ -1,10 +1,11 @@
 using ObservabilityPlatform.Application.Administration.Sources;
+using ObservabilityPlatform.Application.Administration.Users;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
-using ObservabilityPlatform.Application.Incidents;
-using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Application.Incidents;
+using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Contracts.Administration;
 using ObservabilityPlatform.Contracts.Common;
 using ObservabilityPlatform.Contracts.Events;
@@ -64,6 +65,18 @@ internal sealed class InMemoryPlatformUsers : IPlatformUserRepository
         Task.FromResult(Stored.Any(user => user.IsActive && user.Roles.Contains(Role.SuperAdministrator)));
 
     public void Add(PlatformUser user) => Added.Add(user);
+
+    /// <summary>How many times the SuperAdministrator lock was taken.</summary>
+    public int Locks { get; private set; }
+
+    public Task<PlatformUser?> FindByIdAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Stored.FirstOrDefault(user => user.Id == id));
+
+    public Task<int> LockAndCountOtherActiveSuperAdministratorsAsync(Guid exceptUserId, CancellationToken cancellationToken)
+    {
+        Locks++;
+        return Task.FromResult(Stored.Count(user => user.Id != exceptUserId && user.IsActive && user.Roles.Contains(Role.SuperAdministrator)));
+    }
 }
 
 internal sealed class InMemorySources : ISourceRepository
@@ -241,4 +254,35 @@ internal sealed class FakeMetricsQueries : IMetricsQueries
             [],
             new RequestDuration(null, 0)));
     }
+}
+
+/// <summary>Builds details from <see cref="InMemoryPlatformUsers"/>; remembers searches.</summary>
+internal sealed class FakeUserQueries(InMemoryPlatformUsers users) : IUserQueries
+{
+    public List<UserSearchCriteria> Searches { get; } = [];
+
+    public Task<PagedResponse<UserListItem>> ListAsync(UserSearchCriteria criteria, CancellationToken cancellationToken)
+    {
+        Searches.Add(criteria);
+        return Task.FromResult(new PagedResponse<UserListItem>([], criteria.Page.Page, criteria.Page.PageSize, 0, 0));
+    }
+
+    public Task<UserDetails?> FindDetailsAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(users.Stored.FirstOrDefault(user => user.Id == id) is { } user
+            ? new UserDetails(
+                user.Id,
+                user.DisplayName,
+                user.Email,
+                user.Issuer,
+                user.Subject,
+                user.IsActive ? global::ObservabilityPlatform.Contracts.Administration.UserStatus.Active : global::ObservabilityPlatform.Contracts.Administration.UserStatus.Disabled,
+                UserRoles.Names(user.Roles),
+                [.. PlatformPermissions.All.Where(user.Permissions.Contains)],
+                user.AllSources,
+                [.. user.ExplicitSourceIds.Select(sourceId => new VisibleSource(sourceId, "Source", SourceStatus.Active))],
+                user.CreatedAt,
+                user.LastSeenAt,
+                user.StatusChangedAt,
+                user.StatusChangedByUserId)
+            : null);
 }

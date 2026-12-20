@@ -6,9 +6,10 @@ using ObservabilityPlatform.Domain.Common;
 namespace ObservabilityPlatform.Infrastructure.Persistence;
 
 /// <summary>
-/// One <c>SaveChangesAsync</c> of the request's <see cref="PlatformDbContext"/> is one transaction. A unique key that is
-/// already taken comes back as a <c>conflict</c>, and a stale concurrency token as a <c>concurrency-conflict</c>; every
-/// other database failure is unexpected and propagates.
+/// One <c>SaveChangesAsync</c> of the request's <see cref="PlatformDbContext"/> is one transaction. When a use case
+/// opened a transaction to hold a lock while it checked something (D-060), saving commits that transaction. A unique
+/// key that is already taken comes back as a <c>conflict</c>, and a stale concurrency token as a
+/// <c>concurrency-conflict</c>; every other database failure is unexpected and propagates.
 /// </summary>
 internal sealed class UnitOfWork(PlatformDbContext dbContext) : IUnitOfWork
 {
@@ -17,6 +18,11 @@ internal sealed class UnitOfWork(PlatformDbContext dbContext) : IUnitOfWork
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
+            if (dbContext.Database.CurrentTransaction is { } transaction)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return Result.Success();
         }
         catch (DbUpdateConcurrencyException)
