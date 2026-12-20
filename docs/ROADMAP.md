@@ -12,10 +12,10 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 6, Incident grouping and review workflow (⬜ next) |
-| **Branch** | `step/06-incidents` (create it from `main`) |
-| **Last checkpoint** | CP-05 (2026-12-20, tag `cp-05`, local only) |
-| **Next action** | Start Step 6 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Step** | 7, Operational summary metrics (⬜ next) |
+| **Branch** | `step/07-metrics` (create it from `main`) |
+| **Last checkpoint** | CP-06 (2026-12-20, tag `cp-06`, local only) |
+| **Next action** | Start Step 7 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
 | **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081 (Windows reserved the defaults). On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
 
 ---
@@ -30,7 +30,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 3 | Identity, access control and source identity | F7, S1, S2, S3, S5, S10, Workflow D (sources) | L | ✅ | CP-03 |
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ✅ | CP-04 |
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ✅ | CP-05 |
-| 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ⬜ | CP-06 |
+| 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ✅ | CP-06 |
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ⬜ | CP-07 |
 | 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ⬜ | CP-08 |
 | 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ⬜ | CP-09 |
@@ -217,19 +217,21 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/06-incidents` · **Spec:** F4, F5, Workflows B and C, rules 1–5 · **Acceptance:** AC-09, AC-10, AC-11, AC-12, AC-21
 
 **Tasks**
-- [ ] Incident upsert inside the ingestion transaction (`EventStore`, where the Step 4 comment marks it): only newly stored events count; first/last seen; highest severity; upserts ordered by key; events linked to the incident. Exception events stored between CP-04 and CP-06 have no incident; decide whether a one-off backfill is needed (none in production yet)
-- [ ] Since-review tracking (`lastReviewedAt`, `occurrencesSinceReview`) per D-002
-- [ ] `GET /api/v1/incidents` (filters: status, severity, source, endpoint, last-seen period; sort by last seen or by occurrences; paging), `GET /incidents/{id}`, `GET /incidents/{id}/events`
-- [ ] `POST /api/v1/incidents/{id}/status-changes` with `expectedVersion` (`409` on conflict), transition rules (`409 invalid-status-transition`), and history plus audit written in the same transaction
-- [ ] `GET /api/v1/incidents/{id}/history`
+- [x] Incident upsert inside the ingestion transaction (`EventStore`, where the Step 4 comment marks it): only newly stored events count; first/last seen; highest severity; upserts ordered by key; events linked to the incident. Exception events stored between CP-04 and CP-06 have no incident: no backfill (no production data; dev databases are reseeded) (D-054)
+- [x] Since-review tracking (`lastReviewedAt`, `occurrencesSinceReview`) per D-002; a review always writes the reset counter (D-054)
+- [x] `GET /api/v1/incidents` (filters: status, severity, source, endpoint, last-seen period; sort by last seen or by occurrences; paging), `GET /incidents/{id}`, `GET /incidents/{id}/events` (D-055)
+- [x] `POST /api/v1/incidents/{id}/status-changes` with `expectedVersion` (`409` on conflict), transition rules (`409 invalid-status-transition`), and history plus audit written in the same transaction
+- [x] `GET /api/v1/incidents/{id}/history`
+- [x] *Added during the step:* the seed script builds incidents like ingestion; the query-parameter reader is shared (`QueryReader`); response times documented as `+00:00` (D-056)
 
 **Tests:** unit (transition table tested exhaustively) · integration (**concurrent batches with the same fingerprint give exact counts and no deadlocks**; duplicates never change counts; since-review counter) · functional (status changes for each role, invalid transitions, concurrency conflict, history and audit content) · E2E (Workflow C).
 
-**Checkpoint CP-06**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-06**: ✅ reached
+- Date: 2026-12-20 · Tag: `cp-06` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,234/1,234 · integration 149/149 · functional 307/307 (the authorization matrix now has 180 cases: 18 endpoints × 10 callers) · e2e 30/30 (production image + Keycloak, Workflow C added; with the reset retries of IS-031, under another project's load) · smoke 7/7 against the Compose stack, with a smoke key and the dev operator's token.
+- Coverage: overall line 99.94% / branch 98.53% (gates 85/80) · critical Incidents 100.00% / 98.77% (measured for the first time) · Ingestion (with the incident upsert) 100.00% / 98.36% · Domain 100.00% / 99.65% · Identity and access 100.00% / 96.60% · Audit writer 99.48% / 97.62% (gates 95/90).
+- Exit criteria checked: repeated failures form one incident per (source, environment, fingerprint) and duplicates never count; 30 random submissions with reviews leave every incident exactly as the domain model builds it, and 6 concurrent submissions give exact counts without a deadlock or retry; a review keeps the status, history and audit together and later occurrences count since it; every disallowed move is `409 invalid-status-transition` and a stale version `409 concurrency-conflict`; an auditor reads the history but can't change a status; nothing outside a person's sources can be listed, opened or changed.
+- Notes: D-054 to D-056 were decided by Claude with the Recommended options (the user's standing instruction). IS-034 was logged. Contract: the five incident endpoints are real (hand-off §13). No migration in this step. Exception events stored before CP-06 have no incident (no backfill, D-054); the Compose database on MEH-D still holds such seed events until it is reseeded.
 
 ---
 

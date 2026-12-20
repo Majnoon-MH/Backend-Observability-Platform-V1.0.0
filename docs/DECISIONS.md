@@ -69,6 +69,9 @@ Every technical and product decision for this project is recorded here, so that 
 | D-051 | Capped total count | Count at most 10,000 matches (the paging depth); `totalCountCapped: true` beyond it | Recommended · Fastest | Claude | Accepted |
 | D-052 | Smoke read-back credentials | The smoke run reads its event back with a smoke user's access token obtained just before the run (`SMOKE_ACCESS_TOKEN`), never a password grant; skipped without it | Recommended · Cleanest | Claude | Accepted |
 | D-053 | Sources a person can see | `GET /api/v1/me/sources`: any signed-in person gets the sources in their own scope (ID, name, status), by name, paged; the choices for source filters without `sources.read` | Recommended · Cleanest | Claude | Accepted |
+| D-054 | Incident grouping at ingestion | One SQL upsert per submission in the ingestion transaction, in incident-key order, with the domain's rules (seen period, highest severity, counts, occurrences since review); events linked in the same statement; no backfill; a review always rewrites the since-review counter | Recommended · Cleanest | Claude | Accepted |
+| D-055 | Incident list and review contract | Optional filters (status, severity, source, endpoint, last-seen period without a maximum), `LastSeen`/`Occurrences` order, exact totals; details with `allowedNextStatuses` and who changed the status last; history newest first; a status change answers with the updated incident | Recommended · Cleanest | Claude | Accepted |
+| D-056 | Time format on the wire | Responses write UTC as `+00:00` (System.Text.Json's format for `DateTimeOffset`); requests accept `Z` or any offset. Refines D-024's "with `Z`" | Recommended · Fastest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -223,7 +226,7 @@ Every technical and product decision for this project is recorded here, so that 
 - **Rejected for now:** .NET Aspire (more moving parts; Compose is universal and easy for operators).
 
 ### D-024: Time and identifiers
-- **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Cleanest
+- **Status:** Accepted (wire format refined by D-056) · **By:** Claude · **Labels:** Recommended · Cleanest
 - **Decision:** Timestamps are stored as `timestamptz` (UTC) and exchanged as ISO-8601 with `Z`. Ranges are half-open `[from, to)`. Code gets the current time only through `TimeProvider`; tests use `FakeTimeProvider`. Primary keys are UUIDv7 (`Guid.CreateVersion7()`), which are time-ordered and keep indexes local.
 
 ### D-025: Error handling
@@ -389,3 +392,25 @@ Every technical and product decision for this project is recorded here, so that 
 - **Decision:** `GET /api/v1/me/sources` (policy: any active signed-in person) lists the sources inside the caller's scope as `{ id, name, status }`, ordered by name ignoring case, then ID, and paged like every list (D-019). Disabled and revoked sources are included with their status, because their events stay searchable. A person without sources gets an empty list. It sits under `/me` because it describes the caller's own access, next to `sourceScope` in `GET /me`, which has IDs but no names.
 - **Why:** filtering events (and later incidents and metrics) by source needs source names, but `GET /admin/sources` requires `sources.read`, which Operators and Auditors don't have. Found while writing the CP-05 hand-off.
 - **Rejected:** names inside `GET /me` (unbounded for people with every source, and `/me` is read on every page load); giving `sources.read` to investigators (it also shows keys and administrative fields); building the choices from search results only (sources without recent events couldn't be chosen).
+
+### D-054: Incident grouping at ingestion
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 6) · **Labels:** Recommended · Cleanest
+- **Decision:** In the same transaction as the event insert, `EventStore` groups the **newly stored** exception events (duplicates were not stored, so they never count) by key `(source, environment, fingerprint)` and runs one statement: `INSERT … ON CONFLICT (key) DO UPDATE` over one row per key, in key order, then links each new event to its incident (`UPDATE events SET incident_id`, the only column the application role may change). A new key opens an incident (status `New`, version 1, title and parts from `IncidentSignature`); a known key widens `first_seen_at`/`last_seen_at`, keeps the highest severity, adds the occurrences, and adds to `occurrences_since_review` those that occurred after `last_reviewed_at`. The status never changes here (D-002). An integration test replays random submissions with duplicates and reviews and compares every incident with the domain model after each one; another runs six submissions at once (exact counts, no deadlock, no retry).
+- **Reviews:** a status change is a normal EF update guarded by `status_version`, which ingestion never touches, so the two never conflict. A review sets `occurrences_since_review` to 0 and always writes it, even when the person's copy already said 0, because ingestion may have counted an occurrence since the incident was read.
+- **No backfill:** exception events stored between CP-04 and CP-06 have no incident. There is no production data from that time; a development database can be recreated (`down -v`) and seeded again, and the seed script now builds incidents the same way.
+- **Rejected:** one statement per event (round trips and lock churn); a trigger on `events` (hides the rule from the code and its tests); incident creation in a background job (counts would lag behind and need their own failure handling).
+
+### D-055: Incident list and review contract
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 6) · **Labels:** Recommended · Cleanest
+- **Decision:**
+  - `GET /api/v1/incidents`: optional `from`/`to` on the last time an incident was seen (one bound is enough, no maximum: there is one incident per failure, not per occurrence), `status`, `severity` and `sourceId` (repeat for several), `endpoint` (normalized, exact), `sort` = `LastSeen` (default) or `Occurrences`, paging (D-019). Every invalid value is explained under its parameter, as for events (D-048, shared `QueryReader`). Totals are exact.
+  - List items and details carry what spec F4 lists: title, exception type and location (`null` when unknown), endpoint, environment (`null` when none), source, severity (the highest seen), first and last seen, count, status and `statusVersion`, last review and occurrences since. Details add `statusChangedAt`, `statusChangedBy` (the name at the time of the change, from the history) and `allowedNextStatuses`, so a UI offers only allowed moves.
+  - `GET /incidents/{id}/events`: the incident's events, newest first, as event list items, with the event search's capped total.
+  - `GET /incidents/{id}/history` (`incidents.read-history`): newest first, paged; each entry has from, to, when, who and the note.
+  - `POST /incidents/{id}/status-changes` (`incidents.change-status`) with `{ status, note, expectedVersion }`: a missing or unknown `status` or a missing `expectedVersion` is `400`; a stale version is `409 concurrency-conflict`; a move D-002 doesn't allow (including back to `New`, or to the same status) is `409 invalid-status-transition`; outside the scope `404`. The answer is the updated incident. The incident, the history row and the audit entry (`incident.status_changed`, before/after status and version, the note) are saved together.
+- **Rejected:** a default period for incidents (an old incident that keeps happening would disappear from the list); `PATCH /incidents/{id}` (a status change is a recorded action with a note, not an edit of fields); `If-Match` headers for the version (harder to use from a browser than a body field, and the version is already part of the incident).
+
+### D-056: Time format on the wire
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 6) · **Labels:** Recommended · Fastest
+- **Decision:** Responses keep System.Text.Json's format for `DateTimeOffset`: UTC with an explicit offset, `2026-12-19T10:15:30.123+00:00`, with trailing zeros of the fraction left out. Requests accept `Z` or any offset. Clients parse times as ISO-8601 rather than matching on `Z`. This refines D-024, which said "with `Z`"; the behaviour has been the same since CP-03 (IS-029).
+- **Rejected:** a custom converter that writes `Z` (changes every response and every stored audit snapshot for no gain in meaning).

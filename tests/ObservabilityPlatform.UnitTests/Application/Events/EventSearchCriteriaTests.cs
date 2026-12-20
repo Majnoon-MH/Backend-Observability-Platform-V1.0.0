@@ -99,8 +99,8 @@ public sealed class EventSearchCriteriaTests
     {
         var request = parameter == "from" ? new SearchEventsRequest { From = value } : new SearchEventsRequest { To = value };
 
-        ErrorsOf(request).ShouldBe([(parameter, EventSearchCriteria.TimestampMessage(parameter))]);
-        EventSearchCriteria.TimestampMessage("from").ShouldBe(
+        ErrorsOf(request).ShouldBe([(parameter, QueryReader.TimestampMessage(parameter))]);
+        QueryReader.TimestampMessage("from").ShouldBe(
             "from must be a date and time with a time zone, such as 2026-12-19T10:00:00Z (send + as %2B).");
     }
 

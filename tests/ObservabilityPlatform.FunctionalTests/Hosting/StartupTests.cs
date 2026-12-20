@@ -131,6 +131,17 @@ public sealed class StartupTests(PostgresServerFixture server)
         details.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.EventsRead);
         details.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldContain("404");
 
+        var incidents = Operation(openApi, "/api/v1/incidents", "get");
+        incidents.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.IncidentsRead);
+        incidents.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString()).ShouldBe(
+            ["from", "to", "status", "severity", "sourceId", "endpoint", "sort", "page", "pageSize"]);
+        var history = Operation(openApi, "/api/v1/incidents/{id}/history", "get");
+        history.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.IncidentsReadHistory);
+        var review = Operation(openApi, "/api/v1/incidents/{id}/status-changes", "post");
+        review.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.IncidentsChangeStatus);
+        review.GetProperty("x-requires-mfa").GetBoolean().ShouldBeFalse();
+        review.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldContain("409");
+
         var me = Operation(openApi, "/api/v1/me", "get");
         SchemesOf(me).ShouldBe(["Bearer"]);
         me.TryGetProperty("x-required-permission", out _).ShouldBeFalse();

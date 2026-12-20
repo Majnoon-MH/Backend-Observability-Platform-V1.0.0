@@ -65,7 +65,8 @@ public sealed class IngestionTests(ApiFixture api) : IClassFixture<ApiFixture>
         error.Endpoint!.Value.ShouldBe("POST /api/orders/{id}");
         error.Exception!.Location.ShouldBe("Orders.OrderService.CreateAsync");
         error.Fingerprint.ShouldNotBeNull();
-        error.IncidentId.ShouldBeNull();
+        error.IncidentId.ShouldNotBeNull("a new exception event joins its incident (D-054)");
+        stored.Single(item => item.ClientEventId.Value == "evt-1").IncidentId.ShouldBeNull();
         error.Attributes.ShouldBe(new Dictionary<string, string> { ["release"] = "2026.12.3", ["retries"] = "2" });
     }
 

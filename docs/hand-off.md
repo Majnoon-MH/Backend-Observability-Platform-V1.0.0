@@ -44,7 +44,7 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 | **CP-03** ✅ | Sign-in, `GET /me`, permissions and MFA rules, **source administration** (sources and API keys) | **Reached 2026-12-19.** Start real auth integration here |
 | **CP-04** ✅ | Event ingestion (only for generating test data; the UI doesn't call it) | **Reached 2026-12-19.** Use it to seed realistic data (§11) |
 | **CP-05** ✅ | **Events** list, filters and details | **Reached 2026-12-20.** Real data from the seed script (§11) |
-| **CP-06** | **Incidents** list, details, related events, status changes and history | |
+| **CP-06** ✅ | **Incidents** list, details, related events, status changes and history | **Reached 2026-12-20.** The seed script creates incidents too (§11) |
 | **CP-07** | **Overview** summary metrics | |
 | **CP-08** | **Users** administration, **audit** log, **security activity** | |
 | **CP-10** | Contract frozen as `v1` (OpenAPI snapshot published in `docs/api/`) | Breaking changes after this need a new version |
@@ -63,6 +63,11 @@ Before a checkpoint is reached, build that area against **mocks** that follow th
 | D-036 | Auditors don't see exception messages and stack traces | Decided |
 | D-037 | A multi-factor sign-in is recognized from the token's `amr` claim; Keycloak asks `platform-admins` members for a one-time code. No `acr_values` step-up | Decided |
 | D-039 | The first SuperAdministrator and initial roles come from backend configuration; everyone else starts with no roles | Decided |
+| D-048 | Event search: strict ISO times with an offset (`+` as `%2B`), repeated parameters for several values, exact normalized endpoint, every invalid value explained per parameter | Decided |
+| D-051 | Event totals stop at 10,000 (`totalCountCapped`); show "10,000+" | Decided |
+| D-053 | `GET /me/sources` gives the source picker's choices (the user's own sources) | Decided |
+| D-055 | Incident list filters and orders, `allowedNextStatuses`, `expectedVersion` with `409` answers, history newest first | Decided |
+| D-056 | Response times are UTC written as `+00:00`; parse them as ISO-8601 | Decided |
 | **P-006** | **Token handling in the browser:** BFF with cookies (Recommended · Cleanest) or browser-only front-end with PKCE and tokens in memory (Fastest) | **Open: ask the user before building auth** |
 | **P-007** | **Where the front-end code lives:** separate repository (Recommended · Cleanest) or `src/web/` in this repository (Fastest) | **Open: ask the user first** |
 
@@ -133,8 +138,8 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | **Overview** | `GET /metrics/summary` | `metrics.read` | CP-07 |
 | **Events** list | `GET /events`; source filter choices from `GET /me/sources` | `events.read` | CP-05 ✅ |
 | **Event details** | `GET /events/{id}` | `events.read` (+ details permission) | CP-05 ✅ |
-| **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 |
-| **Incident details** | `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history`, `POST /incidents/{id}/status-changes` | `incidents.read` / `incidents.read-history` / `incidents.change-status` | CP-06 |
+| **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 ✅ |
+| **Incident details** | `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history`, `POST /incidents/{id}/status-changes` | `incidents.read` / `incidents.read-history` / `incidents.change-status` | CP-06 ✅ |
 | Admin: **Sources** | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable` `…/enable` `…/revoke`, `POST /admin/sources/{id}/keys`, `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its `keyId`) | `sources.read` / `sources.manage` | CP-03 ✅ |
 | Admin: **Users** | `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable` `…/enable` | `users.read` / `users.manage` (`users.manage-privileged` for admin roles) | CP-08 |
 | Admin: **Audit** | `GET /audit` | `audit.read` | CP-08 |
@@ -167,7 +172,10 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
   | Muted | Reviewed, Reopened |
   | Reopened | Reviewed, Muted |
 
-- A status change may include an optional note (max 1,000 characters) and must send `expectedVersion`.
+- A status change may include an optional note (max 1,000 characters) and must send `expectedVersion`: the `statusVersion` the user saw. Offer only `allowedNextStatuses` from the details. `409 concurrency-conflict` means someone changed it first (reload and show the new status); `409 invalid-status-transition` means the move isn't allowed from the current status (reload). The answer to a change is the updated incident.
+- **List (real since CP-06, D-055):** filters `status`, `severity` (the highest the incident has seen) and `sourceId` (repeat for several), `endpoint` (normalized, exact), `from`/`to` on the last time it was seen (optional, either one alone, no maximum); `sort` = `LastSeen` (default) or `Occurrences`. Without filters every incident of the user's sources is listed. Invalid values come back as `validation-failed` with every problem under its parameter, as for events.
+- **"N occurrences since review"** counts occurrences that **happened** after the last review; a late report of an older occurrence doesn't count. The status never changes by itself (D-002).
+- **Related events:** `GET /incidents/{id}/events` lists the incident's events newest first (same items as the events list); link each one to its event details. The incident's `occurrenceCount` is exact, while this list's total stops at 10,000 (`totalCountCapped`).
 - Wording (spec §10): **Reviewed ≠ fixed** ("someone reviewed it"); **Muted ≠ deleted** (still visible and filterable); **Reopened** = needs attention again. Grouping is **not proof of a shared root cause**, so always offer a path to the individual events.
 - The history shows from, to, when, who (if known) and the note. It is append-only.
 
@@ -216,20 +224,30 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
   "exceptionDetailsHidden": false,
   "attributes": { "release": "2026.12.3", "region": "eu-1" } }   // {} when there are none
 
-// GET /api/v1/incidents (items)
-{ "id": "0193…", "title": "PostgresException at Orders.OrderService.CreateAsync (POST /api/orders)",
-  "sourceId": "0193…", "sourceName": "orders-api", "environment": "production",
-  "exceptionType": "Npgsql.PostgresException", "location": "Orders.OrderService.CreateAsync",
-  "endpoint": "POST /api/orders", "severity": "Critical", "status": "Reviewed", "statusVersion": 3,
-  "firstSeenAt": "…", "lastSeenAt": "…", "occurrenceCount": 1840,
-  "lastReviewedAt": "…", "occurrencesSinceReview": 37 }
+// GET /api/v1/incidents?status=New&status=Reopened&sort=LastSeen&page=1&pageSize=50   (real since CP-06)
+{ "items": [ { "id": "0193…", "title": "PostgresException at Orders.OrderService.CreateAsync (POST /api/orders)",
+               "sourceId": "0193…", "sourceName": "Orders API", "environment": "production",
+               "exceptionType": "Npgsql.PostgresException", "location": "Orders.OrderService.CreateAsync",
+               "endpoint": "POST /api/orders", "severity": "Critical", "status": "Reviewed", "statusVersion": 3,
+               "firstSeenAt": "…", "lastSeenAt": "…", "occurrenceCount": 1840,
+               "lastReviewedAt": "…", "occurrencesSinceReview": 37 } ],
+  "page": 1, "pageSize": 50, "totalCount": 1, "totalPages": 1 }
+// environment, exceptionType, location, endpoint, lastReviewedAt: null when unknown or none
+
+// GET /api/v1/incidents/{id}: the list item fields plus:
+{ "statusChangedAt": "…", "statusChangedBy": { "userId": "0193…", "displayName": "Dana Operator" },   // null until the first change
+  "allowedNextStatuses": ["Muted", "Reopened"] }
 
 // POST /api/v1/incidents/{id}/status-changes
-{ "status": "Muted", "note": "Known issue, fix scheduled", "expectedVersion": 3 }   // returns the updated incident
+{ "status": "Muted", "note": "Known issue, fix scheduled", "expectedVersion": 3 }   // returns the updated incident (as GET /incidents/{id})
 
-// GET /api/v1/incidents/{id}/history (items)
-{ "id": "0193…", "fromStatus": "New", "toStatus": "Reviewed", "changedAt": "…",
-  "changedBy": { "userId": "0193…", "displayName": "Dana Operator" }, "note": null }
+// GET /api/v1/incidents/{id}/history?page=1&pageSize=50   (newest first)
+{ "items": [ { "id": "0193…", "fromStatus": "New", "toStatus": "Reviewed", "changedAt": "…",
+               "changedBy": { "userId": "0193…", "displayName": "Dana Operator" }, "note": null } ],
+  "page": 1, "pageSize": 50, "totalCount": 1, "totalPages": 1 }
+
+// GET /api/v1/incidents/{id}/events?page=1&pageSize=50   (newest first; items as in GET /events)
+{ "items": [ … ], "page": 1, "pageSize": 50, "totalCount": 1840, "totalPages": 37, "totalCountCapped": false }
 
 // GET /api/v1/metrics/summary?from=…&to=…
 { "period": { "from": "…", "to": "…" }, "generatedAt": "…", "fromCache": false,
@@ -294,7 +312,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 - **One-time codes for the dev admins:** `e2e-admin` and `e2e-superadmin` are in `platform-admins`, so Keycloak asks for a TOTP code. Add them to an authenticator app as a manual key (TOTP, SHA-1, 6 digits, 30 s): `e2e-admin` → `IUZEKQLENVUW4VDPORYFGZLDOJSXIMRQGI3HQ`, `e2e-superadmin` → `IUZEKU3VOBSXEVDPORYFGZLDOJSXIMRQGI3HQ` (dev realm only).
 - **CORS:** the API allows `http://localhost:5173` and `http://localhost:3000` in development (config `Cors:AllowedOrigins`).
 - **Ports:** host ports are set in `properties/docker/.env` (`API_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`). On some Windows PCs the OS reserves port ranges, so binding fails with "forbidden by its access permissions" (backend issue IS-007). On the main dev PC, **5173 is currently reserved**, so run the dev server on **3000**, which is also registered in Keycloak and CORS. If you need another origin, ask in §14.
-- **Test data:** `powershell -File properties/scripts/seed.ps1` (since CP-05) adds 100,000 realistic events over the last 30 days from three seed sources (`-Events 1000000` for a big set, about 4 minutes); sign in as `e2e-operator` to search them. Details in the backend's TESTING.md §8. You can also create a source and key through the admin API and post your own events to `/api/v1/ingest/events`.
+- **Test data:** `powershell -File properties/scripts/seed.ps1` (since CP-05; incidents since CP-06) adds 100,000 realistic events over the last 30 days from three seed sources (`-Events 1000000` for a big set, about 4 minutes); sign in as `e2e-operator` to search them. Details in the backend's TESTING.md §8. You can also create a source and key through the admin API and post your own events to `/api/v1/ingest/events`.
 
 ## 12. Working agreement between the agents
 
@@ -315,6 +333,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-19 | CP-04 | **Ingestion is real:** `POST /api/v1/ingest/events` with `Authorization: ApiKey obs_<keyId>_<secret>` (contract in ARCHITECTURE §7.1; the UI doesn't call it, use it to create test data, §11). Stored text may contain redaction markers such as `[REDACTED:secret]`, and e-mail local parts become `***`: show them as they are. New security-log action `security.rate_limited` (actor: a source), for the security view in CP-08. Every request body is limited to 64 KiB (`413 payload-too-large`). The OpenAPI document now declares the `Bearer` and `ApiKey` schemes, and each operation carries `x-required-permission` and `x-requires-mfa`, which generated clients and the UI can use to hide actions. |
 | 2026-12-19 | CP-03 | **First real endpoints:** `GET /me` and source administration (§8, §10 sketches now real). MFA is recognized from `amr` (D-037), with **no `acr_values` step-up**: on `mfa-required`, offer a new sign-in (§5). New people get no roles (§5). The key-revoke route is `POST /admin/sources/{sourceId}/keys/{id}/revoke` with the key's `id` (not its public `keyId`). `401` answers carry `WWW-Authenticate: Bearer`. Auditors don't get exception details (D-036). Dev users: `e2e-admin-nootp` added; TOTP keys for the dev admins in §11. **Recreate the local volume once** so Keycloak imports the new realm (§11). |
 | 2026-12-20 | CP-05 | **Events are real:** `GET /api/v1/events` and `GET /api/v1/events/{id}` (§8, rules in §9, payloads in §10). Compared with the planned sketch: list items add `exceptionType`; the response adds `totalCountCapped` (the count stops at 10,000); `environment` and other optional fields are `null` when the sender gave none; `incidentId` stays `null` until CP-06; several values are sent by repeating a parameter; `sort` is `Newest` or `Longest`. Without `events.read-exception-details`, `exception.message` and `exception.stackTrace` are `null` and `exceptionDetailsHidden` is `true`. **Correction:** response times are UTC written as `+00:00`, not `Z` (§6, since CP-03; backend IS-029). New `GET /api/v1/me/sources` for the source picker (§9, §10; D-053). Seed script for realistic data (§11). |
+| 2026-12-20 | CP-06 | **Incidents are real:** `GET /api/v1/incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history` and `POST /incidents/{id}/status-changes` (§8; rules in §9; payloads in §10; D-055). Compared with the sketch: list responses are paged objects; details add `statusChangedAt`, `statusChangedBy` and `allowedNextStatuses`; `exceptionType`, `location`, `environment` and `endpoint` are `null` when unknown; the related-events list has `totalCountCapped`. Event list items now carry their `incidentId` for new exception events. The seed script also creates incidents. |
 
 ## 14. Open requests (front-end → backend)
 

@@ -7,9 +7,11 @@
 --
 -- It registers three sources named "Seed ..." (once, reused on later runs) and adds new events on every run: their
 -- event IDs contain the run's time, so runs never collide. Values are what the platform itself would store:
--- normalized endpoints, exception locations, and the incident fingerprint sha256(type|location|endpoint). No incident
--- is created. Activities of 1 to 3 events share a correlation ID, a few hundred milliseconds apart. Rows are inserted
--- in time order; a second run interleaves with the first, which weakens that order a little.
+-- normalized endpoints, exception locations, and the incident fingerprint sha256(type|location|endpoint). The run's
+-- exception events are then grouped into incidents with ingestion's rules (D-054): new keys open incidents (status New),
+-- known keys add their occurrences, and each event is linked to its incident. Activities of 1 to 3 events share a
+-- correlation ID, a few hundred milliseconds apart. Rows are inserted in time order; a second run interleaves with the
+-- first, which weakens that order a little.
 DO $seed$
 DECLARE
     event_count integer := coalesce(nullif(current_setting('seed.events', true), '')::integer, 100000);
@@ -159,6 +161,51 @@ BEGIN
     ORDER BY occurred_at;
 
     GET DIAGNOSTICS added = ROW_COUNT;
-    RAISE NOTICE 'Added % events over the last % days to the seed sources (run %).', added, day_count, run_id;
+
+    -- This run's exception events, read once.
+    CREATE TEMP TABLE seed_failures ON COMMIT DROP AS
+    SELECT id, source_id, environment, fingerprint, severity, occurred_at, exception_type, exception_location, endpoint
+    FROM events
+    WHERE source_id = ANY(source_ids) AND client_event_id LIKE 'seed-' || run_id || '-%' AND fingerprint IS NOT NULL;
+
+    -- Incidents as ingestion keeps them (EventStore.UpsertIncidentsSql): a title like IncidentSignature.Title, the
+    -- highest severity, the seen period and the count; in key order.
+    INSERT INTO incidents AS i (id, source_id, environment, fingerprint, title, exception_type, location, endpoint,
+        severity, first_seen_at, last_seen_at, occurrence_count, status, status_version, occurrences_since_review)
+    SELECT uuidv7(min(f.occurred_at) - now()), f.source_id, f.environment, f.fingerprint,
+        left(regexp_replace(min(f.exception_type), '^.*\.', '') || coalesce(' at ' || min(f.exception_location), '')
+            || coalesce(' (' || min(f.endpoint) || ')', ''), 500),
+        min(f.exception_type), min(f.exception_location), min(f.endpoint), max(f.severity),
+        min(f.occurred_at), max(f.occurred_at), count(*), 0, 1, 0
+    FROM seed_failures AS f
+    GROUP BY f.source_id, f.environment, f.fingerprint
+    ORDER BY f.source_id, f.environment, f.fingerprint
+    ON CONFLICT (source_id, environment, fingerprint) DO UPDATE SET
+        severity = GREATEST(i.severity, excluded.severity),
+        first_seen_at = LEAST(i.first_seen_at, excluded.first_seen_at),
+        last_seen_at = GREATEST(i.last_seen_at, excluded.last_seen_at),
+        occurrence_count = i.occurrence_count + excluded.occurrence_count;
+
+    -- Occurrences after a review count since that review (an incident someone reviewed after an earlier run).
+    UPDATE incidents AS i
+    SET occurrences_since_review = i.occurrences_since_review + later.count
+    FROM (
+        SELECT f.source_id, f.environment, f.fingerprint, count(*) AS count
+        FROM seed_failures AS f
+        JOIN incidents AS reviewed ON reviewed.source_id = f.source_id AND reviewed.environment = f.environment
+            AND reviewed.fingerprint = f.fingerprint
+        WHERE f.occurred_at > reviewed.last_reviewed_at
+        GROUP BY f.source_id, f.environment, f.fingerprint
+    ) AS later
+    WHERE i.source_id = later.source_id AND i.environment = later.environment AND i.fingerprint = later.fingerprint;
+
+    UPDATE events AS e
+    SET incident_id = i.id
+    FROM seed_failures AS f
+    JOIN incidents AS i ON i.source_id = f.source_id AND i.environment = f.environment AND i.fingerprint = f.fingerprint
+    WHERE e.id = f.id;
+
+    RAISE NOTICE 'Added % events over the last % days to the seed sources (run %), grouped into % incidents.',
+        added, day_count, run_id, (SELECT count(DISTINCT (source_id, environment, fingerprint)) FROM seed_failures);
 END
 $seed$;

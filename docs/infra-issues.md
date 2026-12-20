@@ -15,9 +15,10 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-034 | Five new Step 6 tests had wrong expectations (a test model counted a re-sent event twice, a dictionary compared in order, list order and review timing assumed wrongly, a changed stored event) | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 6 · MEH-D |
 | IS-033 | EF Core logged handled conflicts (a duplicate source name, two first sign-ins at once) as two errors each | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
 | IS-032 | EF Core logged a warning for every new event-search shape, and one per start for loading a person | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
-| IS-031 | An E2E request was reset, and integration tests timed out opening connections, while another project's database used most of the Docker VM | Env | Medium | Workaround (60 s connection timeout in tests; rerun when the VM is free) | 2026-12-20 · Step 5 · MEH-D |
+| IS-031 | An E2E request was reset, and integration tests timed out opening connections, while another project's database used most of the Docker VM | Env | Medium | Workaround (60 s connection timeout in tests; E2E retries a request reset before any answer) | 2026-12-20 · Step 5 · MEH-D |
 | IS-030 | E2E reused each user's token for the whole run, but tokens expire after 5 minutes and slow runs take longer | Flaky-test | Medium | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
 | IS-029 | hand-off §6 showed response timestamps ending in `Z`; the API writes UTC as `+00:00` | Bug (docs) | Low | Fixed (2026-12-20) | 2026-12-20 · Step 5 · MEH-D |
 | IS-028 | After a PC restart Docker Desktop wasn't running, and the integration run that was in progress was lost | Env | Low | Workaround (start Docker Desktop after a restart) | 2026-12-20 · Step 5 · MEH-D |
@@ -51,6 +52,13 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 ## Details
 
+### IS-034: Wrong expectations in new Step 6 tests
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 6, PC `MEH-D`
+- **Symptom:** On their first runs: `IncidentUpsertTests.EverySubmission_…` expected 8 occurrences where the database had 7; `ConcurrentSubmissions_…` reported different dictionaries; `EventStoreTests.EveryField_IsStored_…` found an `IncidentId` on the stored event; `IncidentTests.RepeatedFailures_…` got the other incident first; `IncidentTests.AReview_…` expected an occurrence to count since the review but it didn't.
+- **Root cause:** All in the tests. The random test's model iterated the submission before removing an event sent twice in it, so it counted that event twice; Shouldly compared two dictionaries in insertion order; storing an exception event now links it to its incident (the intended change); the list is ordered by last seen and the other failure was seen last; the late occurrence was dated 5 s in the past, before the review, so rightly didn't count.
+- **Fix:** The model iterates the de-duplicated submission; `ignoreOrder: true`; the field test ignores `IncidentId` and checks the link separately; the list test picks the incident by its count; the late occurrence is dated 2 s after the review.
+- **Verification:** The integration and functional tiers green (CP-06 block).
+
 ### IS-033: Handled database conflicts logged as errors
 - **Type:** Bug · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`
 - **Symptom:** The E2E API log showed `Microsoft.EntityFrameworkCore.Database.Command[20102]` and `Microsoft.EntityFrameworkCore.Update[10000]` at Error for `23505 … ux_platform_users_issuer_subject`, although the request succeeded: two first requests of the same person raced, and the loser reloaded the winner's record (handled and tested since Step 3). A duplicate source name (`409`) logged the same two errors.
@@ -70,7 +78,8 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 - **Symptom:** In the final CP-05 E2E run (8 min instead of about 4), `EventInvestigationWorkflowTests.AnAuditor_…` failed after 51 s: the administrator's `GET /api/v1/events` on a fresh connection got "An existing connection was forcibly closed by the remote host"; the other 28 tests passed.
 - **Root cause:** Not found in the product: that request is a plain `403` that the matrix and E2E check everywhere else. At that time another project's test database used 106–174 % CPU of the 2-CPU Docker VM (as in IS-020), and Docker Desktop forwards published ports through that VM.
 - **Workaround:** Rerun the tier when the VM is less busy; don't stop the other project's containers. Giving Docker more CPUs (IS-020's optional fix) would remove the contention. The same load then made 9 integration tests fail while opening connections (Npgsql's 15 s default), so test connections now allow 60 s (`PostgresServerFixture.ConnectTimeoutSeconds`; tests only, the product keeps its settings).
-- **Verification:** see the rerun in the CP-05 block of ROADMAP.
+- **Recurrence (Step 6, 2026-12-20):** the same reset hit ingestion requests in two tests of the CP-06 E2E run while the other project's database again used 100–170 % CPU. E2E clients (`ApiClient`, Keycloak token requests) now go through `ConnectionResetRetryHandler`, which sends a request again, at most twice, only when the connection was reset before any answer. That can't apply a change twice unnoticed: ingestion is idempotent, and repeating any other change gets a visible `409`.
+- **Verification:** see the reruns in the CP-05 and CP-06 blocks of ROADMAP.
 
 ### IS-030: E2E tokens could expire during a slow run
 - **Type:** Flaky-test · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 5, PC `MEH-D`

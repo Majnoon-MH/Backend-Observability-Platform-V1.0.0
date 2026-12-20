@@ -5,12 +5,14 @@ using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
+using ObservabilityPlatform.Application.Incidents;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Application.Ingestion;
 using ObservabilityPlatform.Infrastructure.Administration;
 using ObservabilityPlatform.Infrastructure.Audit;
 using ObservabilityPlatform.Infrastructure.Events;
+using ObservabilityPlatform.Infrastructure.Incidents;
 using ObservabilityPlatform.Infrastructure.Identity;
 using ObservabilityPlatform.Infrastructure.Ingestion;
 using ObservabilityPlatform.Infrastructure.Persistence;
@@ -58,6 +60,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IEventStore, EventStore>();
         services.AddScoped<ISourceDirectory, SourceDirectory>();
         services.AddScoped<IEventQueries, EventQueries>();
+        services.AddScoped<IIncidentQueries, IncidentQueries>();
+        services.AddScoped<IIncidentRepository, IncidentRepository>();
         services.AddSingleton<BackgroundAuditFlusher>();
         services.AddHostedService<BackgroundAuditFlushService>();
 

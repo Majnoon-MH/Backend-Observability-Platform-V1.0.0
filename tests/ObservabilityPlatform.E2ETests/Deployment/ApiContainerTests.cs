@@ -11,7 +11,7 @@ public sealed class ApiContainerTests(E2EEnvironment environment)
     [Fact]
     public async Task Image_StartsAndBecomesReady()
     {
-        using var client = new HttpClient { BaseAddress = environment.ApiBaseAddress };
+        using var client = environment.ApiClient();
 
         using var live = await client.GetAsync(new Uri("/health/live", UriKind.Relative), TestContext.Current.CancellationToken);
         using var ready = await client.GetAsync(new Uri("/health/ready", UriKind.Relative), TestContext.Current.CancellationToken);
@@ -24,7 +24,7 @@ public sealed class ApiContainerTests(E2EEnvironment environment)
     [Fact]
     public async Task ProductionDefaults_HideTheApiDocumentation()
     {
-        using var client = new HttpClient { BaseAddress = environment.ApiBaseAddress };
+        using var client = environment.ApiClient();
 
         using var response = await client.GetAsync(new Uri("/openapi/v1.json", UriKind.Relative), TestContext.Current.CancellationToken);
 
@@ -37,7 +37,7 @@ public sealed class ApiContainerTests(E2EEnvironment environment)
     [Fact]
     public async Task Responses_CarrySecurityHeadersAndACorrelationId()
     {
-        using var client = new HttpClient { BaseAddress = environment.ApiBaseAddress };
+        using var client = environment.ApiClient();
 
         using var response = await client.GetAsync(new Uri("/health/live", UriKind.Relative), TestContext.Current.CancellationToken);
 
