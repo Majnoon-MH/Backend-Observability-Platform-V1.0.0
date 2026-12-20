@@ -219,8 +219,7 @@ sequenceDiagram
     API->>API: Validate each event, sanitize, normalize endpoint, fingerprint exceptions
     API->>DB: BEGIN
     API->>DB: INSERT events sorted by eventId ON CONFLICT DO NOTHING RETURNING new ids
-    API->>DB: UPSERT incidents for NEW exception events only, sorted by key, RETURNING ids
-    API->>DB: Link new events to incidents and update occurrencesSinceReview
+    API->>DB: UPSERT incidents for NEW exception events only, sorted by key, then link those events (one statement)
     API->>DB: COMMIT
     API-->>App: 200 OK with counts and one result per submitted event
 ```
@@ -231,7 +230,7 @@ sequenceDiagram
 - Only **newly stored** events change incident counters, so retries never inflate counts.
 - Deadlock safety (D-015): events are inserted in `eventId` order and incidents are upserted in key order. The whole transaction is retried on PostgreSQL deadlock or serialization errors (`40P01`, `40001`), which is safe because it is idempotent.
 - The source identity comes **only** from the authenticated key. A `source`, `sourceId` or `sourceName` field in the payload is ignored with an `ignored` warning (F7: "One source must not be able to act as another").
-- Since CP-04 the events are stored without an incident; Step 6 adds the incident upsert (steps 6–7 of the diagram) to the same transaction.
+- **Incidents (since CP-06, D-054):** one statement per submission, `EventStore.UpsertIncidentsSql`: a CTE of one row per incident key with what this submission adds (count, first and last occurrence, highest severity, title and parts from `IncidentSignature`), `INSERT … ON CONFLICT (source_id, environment, fingerprint) DO UPDATE` in key order (`occurrences_since_review` adds the occurrences after `last_reviewed_at`), and an `UPDATE events SET incident_id` of the new exception events from its `RETURNING`. Exception events stored between CP-04 and CP-06 have no incident (no backfill).
 
 **Contract** (final since CP-04; D-042):
 
@@ -314,8 +313,9 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 
 1. `POST /api/v1/incidents/{id}/status-changes` with body `{ "status": "Reviewed", "note": "…", "expectedVersion": 3 }`.
 2. Requires permission `incidents.change-status`. The incident is loaded **within the caller's source scope**; if it is out of scope, the response is `404`.
-3. The domain applies the transition table. A disallowed transition returns `409` with type `invalid-status-transition`.
-4. In one transaction, the incident is updated (`status`, `status_version + 1`, `status_changed_*`, and for Reviewed also `last_reviewed_at` with the since-review counter reset), and an `incident_status_changes` row and an `audit_log` entry are inserted. A stale `expectedVersion` returns `409 concurrency-conflict`.
+3. A missing or unknown `status`, or a missing `expectedVersion`, is `400` before anything is read. The domain then checks the note (at most 1,000 characters), the version (`409 concurrency-conflict` when stale) and the transition table (`409 invalid-status-transition`, also for `New` and for the current status).
+4. In one transaction (`IUnitOfWork`), the incident is updated (`status`, `status_version + 1`, `status_changed_*`, and for Reviewed also `last_reviewed_at` with the since-review counter reset), and an `incident_status_changes` row and an `audit_log` entry (`incident.status_changed`, before/after status and version, the note) are inserted. The update is guarded by `status_version` (EF concurrency token), so a second person with the same version gets `409 concurrency-conflict`; ingestion never changes `status_version`, so it never conflicts with a review. A review always writes the reset counter, even when the loaded copy said 0 (D-054).
+5. The answer is the updated incident (`IncidentDetails`, with `allowedNextStatuses`).
 
 ### 7.5 Event search (F3, D-048, D-051)
 
