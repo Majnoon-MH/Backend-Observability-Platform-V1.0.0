@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
 using ObservabilityPlatform.Domain.Events;
+using ObservabilityPlatform.Domain.Incidents;
 using ObservabilityPlatform.Infrastructure.Events;
 using ObservabilityPlatform.Infrastructure.Persistence;
 using ObservabilityPlatform.IntegrationTests.Persistence.Support;
@@ -167,6 +168,35 @@ public sealed class EventSearchPlanTests(SeededEventsFixture seeded) : IClassFix
             }
 
             occurrence.Attributes.Keys.ShouldAllBe(key => Event.IsValidAttributeKey(key));
+        }
+    }
+
+    /// <summary>The seed groups its exception events into incidents exactly as ingestion and the domain model would (D-054).</summary>
+    [Fact]
+    public async Task TheSeedsIncidents_AreWhatTheDomainModelBuildsFromItsEvents()
+    {
+        await using var context = seeded.Database.CreateApplicationDbContext();
+        var incidents = await context.Incidents.AsNoTracking().ToListAsync(Cancel);
+        var failures = await context.Events.AsNoTracking().Where(occurrence => occurrence.Fingerprint != null).ToListAsync(Cancel);
+
+        failures.ShouldNotBeEmpty();
+        failures.ShouldAllBe(occurrence => occurrence.IncidentId != null);
+        var groups = failures.GroupBy(occurrence => (occurrence.SourceId, Environment: occurrence.Environment.Value, Fingerprint: occurrence.Fingerprint!.Value)).ToList();
+        incidents.Count.ShouldBe(groups.Count);
+        foreach (var group in groups)
+        {
+            var first = group.MinBy(occurrence => occurrence.OccurredAt)!;
+            var expected = Incident.Open(Guid.Empty, first.SourceId, first.Environment, first.Signature!, first.Severity, first.OccurredAt);
+            foreach (var later in group.Where(occurrence => occurrence.Id != first.Id))
+            {
+                expected.RecordOccurrence(later.Severity, later.OccurredAt);
+            }
+
+            var incident = incidents.Single(candidate => candidate.SourceId == group.Key.SourceId
+                && candidate.Environment.Value == group.Key.Environment && candidate.Fingerprint.Value == group.Key.Fingerprint);
+            incident.ShouldHaveSameStateAs(expected, nameof(Incident.Id));
+            incident.Id.Version.ShouldBe(7);
+            group.ShouldAllBe(occurrence => occurrence.IncidentId == incident.Id);
         }
     }
 

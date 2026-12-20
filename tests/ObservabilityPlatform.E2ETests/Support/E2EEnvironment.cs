@@ -145,7 +145,7 @@ public sealed class E2EEnvironment : IAsyncLifetime
     /// <summary>A client of the API, signed in with <paramref name="accessToken"/> when one is given.</summary>
     public HttpClient ApiClient(string? accessToken = null)
     {
-        var client = new HttpClient { BaseAddress = ApiBaseAddress };
+        var client = new HttpClient(new ConnectionResetRetryHandler()) { BaseAddress = ApiBaseAddress };
         if (accessToken is not null)
         {
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

@@ -25,7 +25,7 @@ internal static class KeycloakTokens
             form["totp"] = oneTimeCode;
         }
 
-        using var client = new HttpClient { BaseAddress = keycloak };
+        using var client = new HttpClient(new ConnectionResetRetryHandler()) { BaseAddress = keycloak };
         using var content = new FormUrlEncodedContent(form);
         return await client.PostAsync(TokenPath, content, cancellationToken);
     }

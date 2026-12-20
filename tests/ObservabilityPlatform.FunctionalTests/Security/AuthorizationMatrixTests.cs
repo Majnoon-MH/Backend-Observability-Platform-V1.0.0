@@ -27,6 +27,11 @@ public sealed class AuthorizationMatrixTests(ApiFixture api) : IClassFixture<Api
         new("POST", "/api/v1/admin/sources/{sourceId:guid}/keys/{id:guid}/revoke", SourcesManage, AllowedStatus: 404),
         new("GET", "/api/v1/events", EventsRead, AllowedStatus: 200),
         new("GET", "/api/v1/events/{id:guid}", EventsRead, AllowedStatus: 404),
+        new("GET", "/api/v1/incidents", IncidentsRead, AllowedStatus: 200),
+        new("GET", "/api/v1/incidents/{id:guid}", IncidentsRead, AllowedStatus: 404),
+        new("GET", "/api/v1/incidents/{id:guid}/events", IncidentsRead, AllowedStatus: 404),
+        new("GET", "/api/v1/incidents/{id:guid}/history", IncidentsReadHistory, AllowedStatus: 404),
+        new("POST", "/api/v1/incidents/{id:guid}/status-changes", IncidentsChangeStatus, AllowedStatus: 400, JsonBody: "{}"),
         new("POST", "/api/v1/ingest/events", Permission: null, AllowedStatus: 400, JsonBody: "{}", ForSources: true),
     ];
 

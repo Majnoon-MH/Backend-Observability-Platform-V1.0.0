@@ -2,6 +2,7 @@ using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
+using ObservabilityPlatform.Application.Incidents;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Application.Ingestion;
@@ -47,6 +48,11 @@ internal static class ApplicationServices
         services.AddScoped<SearchEventsHandler>();
         services.AddScoped<GetEventDetailsHandler>();
         services.AddScoped<ListVisibleSourcesHandler>();
+        services.AddScoped<SearchIncidentsHandler>();
+        services.AddScoped<GetIncidentHandler>();
+        services.AddScoped<ListIncidentEventsHandler>();
+        services.AddScoped<GetIncidentHistoryHandler>();
+        services.AddScoped<ChangeIncidentStatusHandler>();
         return services;
     }
 }

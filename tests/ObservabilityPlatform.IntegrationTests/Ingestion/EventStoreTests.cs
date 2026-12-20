@@ -59,8 +59,11 @@ public sealed class EventStoreTests : IDisposable
         stored.ShouldBe([full.Id, minimal.Id, unstorable.Id], ignoreOrder: true);
         foreach (var occurrence in new[] { full, minimal, unstorable })
         {
-            (await LoadAsync(database, occurrence.Id)).ShouldHaveSameStateAs(occurrence);
+            (await LoadAsync(database, occurrence.Id)).ShouldHaveSameStateAs(occurrence, nameof(Event.IncidentId));
         }
+
+        (await LoadAsync(database, full.Id)).IncidentId.ShouldNotBeNull("an exception event joins its incident (IncidentUpsertTests)");
+        (await LoadAsync(database, minimal.Id)).IncidentId.ShouldBeNull();
 
         (await LoadAsync(database, unstorable.Id)).Message.ShouldBe("bad\uFFFDtext\uFFFD");
     }

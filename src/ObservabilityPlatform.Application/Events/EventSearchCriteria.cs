@@ -12,13 +12,10 @@ namespace ObservabilityPlatform.Application.Events;
 /// </summary>
 public sealed record EventSearchCriteria
 {
-    private static readonly string SeverityMessage =
-        $"Each severity must be one of {string.Join(", ", Domain.Events.Severities.All)}; repeat the parameter to choose several.";
+    private static readonly string SeverityMessage = QueryReader.NamesMessage("severity", Domain.Events.Severities.All.Select(name => name.ToString()));
 
     private static readonly string ErrorCategoryMessage =
-        $"Each errorCategory must be one of {string.Join(", ", Domain.Events.ErrorCategories.All)}; repeat the parameter to choose several.";
-
-    private delegate bool ValueParser<T>(string? value, out T parsed);
+        QueryReader.NamesMessage("errorCategory", Domain.Events.ErrorCategories.All.Select(name => name.ToString()));
 
     private EventSearchCriteria(TimeRange period, PageRequest page)
     {
@@ -51,28 +48,18 @@ public sealed record EventSearchCriteria
     public static Result<EventSearchCriteria> Parse(SearchEventsRequest request, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var errors = new List<DomainError>();
+        var reader = new QueryReader();
 
-        var period = ParsePeriod(request.From, request.To, now, errors);
-        var severities = ParseNames<Severity>(request.Severities, Domain.Events.Severities.TryParse, "severity", SeverityMessage, errors);
-        var categories = ParseNames<ErrorCategory>(
-            request.ErrorCategories, Domain.Events.ErrorCategories.TryParse, "errorCategory", ErrorCategoryMessage, errors);
-        var sourceIds = ParseSourceIds(request.SourceIds, errors);
-        var endpoint = ParseOptional(request.Endpoint, Domain.Events.Endpoint.Create, errors);
-        var correlationId = ParseOptional(request.CorrelationId, Domain.Events.CorrelationId.Create, errors);
-        var sort = ParseSort(request.Sort, errors);
-        var page = PageRequest.Create(request.Page, request.PageSize);
-        if (page.IsFailure)
-        {
-            errors.AddRange(page.Error.Flatten());
-        }
+        var period = ReadPeriod(reader, request.From, request.To, now);
+        var severities = reader.Names<Severity>(request.Severities, Domain.Events.Severities.TryParse, "severity", SeverityMessage);
+        var categories = reader.Names<ErrorCategory>(request.ErrorCategories, Domain.Events.ErrorCategories.TryParse, "errorCategory", ErrorCategoryMessage);
+        var sourceIds = reader.SourceIds(request.SourceIds);
+        var endpoint = reader.Optional(request.Endpoint, Domain.Events.Endpoint.Create);
+        var correlationId = reader.Optional(request.CorrelationId, Domain.Events.CorrelationId.Create);
+        var sort = reader.Choice(request.Sort, "sort", EventSort.Newest);
+        var page = reader.Page(request.Page, request.PageSize);
 
-        if (errors.Count > 0)
-        {
-            return Result.Failure<EventSearchCriteria>(DomainError.Validation(errors));
-        }
-
-        return Result.Success(new EventSearchCriteria(period!, page.Value)
+        return reader.Finish(() => new EventSearchCriteria(period!, page!)
         {
             Severities = severities,
             ErrorCategories = categories,
@@ -83,14 +70,10 @@ public sealed record EventSearchCriteria
         });
     }
 
-    /// <summary>The message for a time that isn't an ISO-8601 date and time with a time zone.</summary>
-    public static string TimestampMessage(string parameter) =>
-        $"{parameter} must be a date and time with a time zone, such as 2026-12-19T10:00:00Z (send + as %2B).";
-
-    private static TimeRange? ParsePeriod(string? from, string? to, DateTimeOffset now, List<DomainError> errors)
+    private static TimeRange? ReadPeriod(QueryReader reader, string? from, string? to, DateTimeOffset now)
     {
-        var start = ParseTimestamp(from, "from", errors);
-        var end = ParseTimestamp(to, "to", errors);
+        var start = reader.Timestamp(from, "from");
+        var end = reader.Timestamp(to, "to");
         if (start is { Valid: false } || end is { Valid: false })
         {
             return null;
@@ -99,121 +82,10 @@ public sealed record EventSearchCriteria
         var period = TimeRange.Create(start?.Time, end?.Time, now);
         if (period.IsFailure)
         {
-            errors.AddRange(period.Error.Flatten());
+            reader.Add(period.Error);
             return null;
         }
 
         return period.Value;
     }
-
-    /// <summary>Null when not given; otherwise the value, or <c>Valid: false</c> with the error recorded.</summary>
-    private static (bool Valid, DateTimeOffset Time)? ParseTimestamp(string? text, string parameter, List<DomainError> errors)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return null;
-        }
-
-        if (QueryValues.TryParseTimestamp(text.Trim(), out var value))
-        {
-            return (true, value);
-        }
-
-        errors.Add(DomainError.Validation(TimestampMessage(parameter), parameter));
-        return (false, default);
-    }
-
-    private static HashSet<T> ParseNames<T>(
-        IReadOnlyList<string>? values, ValueParser<T> parse, string parameter, string message, List<DomainError> errors)
-    {
-        var parsed = new HashSet<T>();
-        var invalid = false;
-        foreach (var value in Given(values))
-        {
-            if (parse(value, out var item))
-            {
-                parsed.Add(item);
-            }
-            else
-            {
-                invalid = true;
-            }
-        }
-
-        if (invalid)
-        {
-            errors.Add(DomainError.Validation(message, parameter));
-        }
-
-        return parsed;
-    }
-
-    private static HashSet<Guid> ParseSourceIds(IReadOnlyList<string>? values, List<DomainError> errors)
-    {
-        var parsed = new HashSet<Guid>();
-        var invalid = false;
-        foreach (var value in Given(values))
-        {
-            if (Guid.TryParse(value, out var sourceId))
-            {
-                parsed.Add(sourceId);
-            }
-            else
-            {
-                invalid = true;
-            }
-        }
-
-        if (invalid)
-        {
-            errors.Add(DomainError.Validation(
-                "Each sourceId must be a source ID (a UUID); repeat the parameter to choose several.", SourceFilter.Target));
-        }
-
-        if (parsed.Count > SourceFilter.MaxSources)
-        {
-            errors.Add(DomainError.Validation($"At most {SourceFilter.MaxSources} sources can be chosen.", SourceFilter.Target));
-        }
-
-        return parsed;
-    }
-
-    private static T? ParseOptional<T>(string? value, Func<string?, Result<T>> create, List<DomainError> errors)
-        where T : class
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        var parsed = create(value.Trim());
-        if (parsed.IsFailure)
-        {
-            errors.AddRange(parsed.Error.Flatten());
-            return null;
-        }
-
-        return parsed.Value;
-    }
-
-    private static EventSort ParseSort(string? value, List<DomainError> errors)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return EventSort.Newest;
-        }
-
-        var name = Enum.GetNames<EventSort>().FirstOrDefault(candidate => string.Equals(candidate, value.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (name is null)
-        {
-            errors.Add(DomainError.Validation($"sort must be {string.Join(" or ", Enum.GetNames<EventSort>())}.", "sort"));
-            return EventSort.Newest;
-        }
-
-        return Enum.Parse<EventSort>(name);
-    }
-
-    /// <summary>The values that were actually given: blank ones count as not given, the others are trimmed.</summary>
-    private static IEnumerable<string> Given(IReadOnlyList<string>? values) =>
-        values is null ? [] : values.Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim());
 }

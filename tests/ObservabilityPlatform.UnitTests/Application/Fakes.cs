@@ -1,15 +1,18 @@
 using ObservabilityPlatform.Application.Administration.Sources;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
+using ObservabilityPlatform.Application.Incidents;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Contracts.Administration;
 using ObservabilityPlatform.Contracts.Common;
 using ObservabilityPlatform.Contracts.Events;
 using ObservabilityPlatform.Contracts.Identity;
+using ObservabilityPlatform.Contracts.Incidents;
 using ObservabilityPlatform.Domain.Audit;
 using ObservabilityPlatform.Domain.Common;
 using ObservabilityPlatform.Domain.Identity;
+using ObservabilityPlatform.Domain.Incidents;
 using DomainSource = ObservabilityPlatform.Domain.Sources.Source;
 using DomainSourceStatus = ObservabilityPlatform.Domain.Sources.SourceStatus;
 
@@ -145,4 +148,77 @@ internal sealed class FakeEventQueries : IEventQueries
 
     public Task<StoredEvent?> FindAsync(Guid id, SourceScope scope, CancellationToken cancellationToken) =>
         Task.FromResult(Stored.SingleOrDefault(stored => stored.Event.Id == id && scope.Includes(stored.Event.SourceId)));
+}
+
+/// <summary>Incidents kept in memory; records every status change it is asked to store.</summary>
+internal sealed class InMemoryIncidents : IIncidentRepository
+{
+    public Dictionary<Guid, Incident> Items { get; } = [];
+
+    public List<(Incident Incident, IncidentStatusChange Change)> StatusChanges { get; } = [];
+
+    public Incident Add(Incident incident)
+    {
+        Items[incident.Id] = incident;
+        return incident;
+    }
+
+    public Task<Incident?> FindAsync(Guid id, CancellationToken cancellationToken) => Task.FromResult(Items.GetValueOrDefault(id));
+
+    public void AddStatusChange(Incident incident, IncidentStatusChange change) => StatusChanges.Add((incident, change));
+}
+
+/// <summary>Answers from <see cref="InMemoryIncidents"/>, honouring the scope; remembers searches.</summary>
+internal sealed class FakeIncidentQueries(InMemoryIncidents incidents) : IIncidentQueries
+{
+    public const string SourceName = "Orders API";
+
+    public List<(IncidentSearchCriteria Criteria, SourceScope Scope)> Searches { get; } = [];
+
+    public List<(Guid Id, PageRequest Page)> PageRequests { get; } = [];
+
+    public Task<PagedResponse<IncidentListItem>> SearchAsync(IncidentSearchCriteria criteria, SourceScope scope, CancellationToken cancellationToken)
+    {
+        Searches.Add((criteria, scope));
+        return Task.FromResult(new PagedResponse<IncidentListItem>([], criteria.Page.Page, criteria.Page.PageSize, 0, 0));
+    }
+
+    public Task<IncidentDetails?> FindAsync(Guid id, SourceScope scope, CancellationToken cancellationToken) =>
+        Task.FromResult(Visible(id, scope) is { } incident ? Details(incident) : null);
+
+    public Task<EventPage?> EventsAsync(Guid incidentId, SourceScope scope, PageRequest page, CancellationToken cancellationToken)
+    {
+        PageRequests.Add((incidentId, page));
+        return Task.FromResult(Visible(incidentId, scope) is null ? null : new EventPage([], page.Page, page.PageSize, 0, 0, TotalCountCapped: false));
+    }
+
+    public Task<PagedResponse<IncidentHistoryItem>?> HistoryAsync(Guid incidentId, SourceScope scope, PageRequest page, CancellationToken cancellationToken)
+    {
+        PageRequests.Add((incidentId, page));
+        return Task.FromResult(Visible(incidentId, scope) is null ? null : new PagedResponse<IncidentHistoryItem>([], page.Page, page.PageSize, 0, 0));
+    }
+
+    private Incident? Visible(Guid id, SourceScope scope) =>
+        incidents.Items.GetValueOrDefault(id) is { } incident && scope.Includes(incident.SourceId) ? incident : null;
+
+    private static IncidentDetails Details(Incident incident) => new(
+        incident.Id,
+        incident.Title,
+        incident.SourceId,
+        SourceName,
+        EventMapping.EnvironmentOrNull(incident.Environment),
+        IncidentMapping.ExceptionTypeOrNull(incident.ExceptionType),
+        incident.Location,
+        incident.Endpoint?.Value,
+        EventMapping.ToContract(incident.Severity),
+        IncidentMapping.ToContract(incident.Status),
+        incident.StatusVersion,
+        incident.FirstSeenAt,
+        incident.LastSeenAt,
+        incident.OccurrenceCount,
+        incident.LastReviewedAt,
+        incident.OccurrencesSinceReview,
+        incident.StatusChangedAt,
+        StatusChangedBy: null,
+        IncidentMapping.AllowedNext(incident.Status));
 }

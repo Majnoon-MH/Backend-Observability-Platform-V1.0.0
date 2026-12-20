@@ -23,7 +23,7 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
     {
         ArgumentNullException.ThrowIfNull(criteria);
         var matching = Matching(criteria, scope);
-        var counted = await matching.Take(EventSearchResponse.MaxTotalCount + 1).LongCountAsync(cancellationToken);
+        var counted = await CappedCountAsync(matching, cancellationToken);
         var totalCount = Math.Min(counted, EventSearchResponse.MaxTotalCount);
 
         // Longest first, events without a duration last: the stored sort key matches its index (D-050).
@@ -32,10 +32,45 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
                 .OrderByDescending(occurrence => EF.Property<double>(occurrence, EventConfiguration.DurationSort))
                 .ThenByDescending(occurrence => occurrence.OccurredAt)
                 .ThenByDescending(occurrence => occurrence.Id)
-            : matching
-                .OrderByDescending(occurrence => occurrence.OccurredAt)
-                .ThenByDescending(occurrence => occurrence.Id);
+            : NewestFirst(matching);
         var page = criteria.Page;
+
+        return new EventSearchResponse(
+            new Period(criteria.Period.From, criteria.Period.To),
+            await ListPageAsync(dbContext, ordered, page, cancellationToken),
+            page.Page,
+            page.PageSize,
+            totalCount,
+            page.TotalPages(totalCount),
+            TotalCountCapped: counted > EventSearchResponse.MaxTotalCount);
+    }
+
+    public async Task<StoredEvent?> FindAsync(Guid id, SourceScope scope, CancellationToken cancellationToken)
+    {
+        var row = await dbContext.Events
+            .AsNoTracking()
+            .WithinScope(scope, occurrence => occurrence.SourceId)
+            .Where(occurrence => occurrence.Id == id)
+            .Select(occurrence => new
+            {
+                Event = occurrence,
+                SourceName = dbContext.Sources.Where(source => source.Id == occurrence.SourceId).Select(source => source.Name).First(),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        return row is null ? null : new StoredEvent(row.Event, row.SourceName);
+    }
+
+    /// <summary>How many events match, counting at most one past <see cref="EventSearchResponse.MaxTotalCount"/> (D-051).</summary>
+    internal static Task<long> CappedCountAsync(IQueryable<DomainEvent> matching, CancellationToken cancellationToken) =>
+        matching.Take(EventSearchResponse.MaxTotalCount + 1).LongCountAsync(cancellationToken);
+
+    internal static IOrderedQueryable<DomainEvent> NewestFirst(IQueryable<DomainEvent> events) =>
+        events.OrderByDescending(occurrence => occurrence.OccurredAt).ThenByDescending(occurrence => occurrence.Id);
+
+    /// <summary>One page of <paramref name="ordered"/> as list items: only the columns a list shows, never stack traces or attributes.</summary>
+    internal static async Task<List<EventListItem>> ListPageAsync(
+        PlatformDbContext dbContext, IOrderedQueryable<DomainEvent> ordered, PageRequest page, CancellationToken cancellationToken)
+    {
         var rows = await ordered
             .Skip(page.Skip)
             .Take(page.PageSize)
@@ -61,47 +96,25 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
             })
             .ToListAsync(cancellationToken);
 
-        return new EventSearchResponse(
-            new Period(criteria.Period.From, criteria.Period.To),
-            [.. rows.Select(row => new EventListItem(
-                row.Id,
-                row.ClientEventId.Value,
-                row.SourceId,
-                row.SourceName,
-                row.OccurredAt,
-                row.ReceivedAt,
-                EventMapping.ToContract(row.Severity),
-                EventMapping.EnvironmentOrNull(row.Environment),
-                row.Endpoint?.Value,
-                row.HttpStatus,
-                row.DurationMs,
-                row.Message,
-                EventMapping.ToContract(row.ErrorCategory),
-                row.CorrelationId?.Value,
-                row.IncidentId,
-                HasException: row.ExceptionType is not null,
-                row.ExceptionType,
-                row.RedactionCount))],
-            page.Page,
-            page.PageSize,
-            totalCount,
-            page.TotalPages(totalCount),
-            TotalCountCapped: counted > EventSearchResponse.MaxTotalCount);
-    }
-
-    public async Task<StoredEvent?> FindAsync(Guid id, SourceScope scope, CancellationToken cancellationToken)
-    {
-        var row = await dbContext.Events
-            .AsNoTracking()
-            .WithinScope(scope, occurrence => occurrence.SourceId)
-            .Where(occurrence => occurrence.Id == id)
-            .Select(occurrence => new
-            {
-                Event = occurrence,
-                SourceName = dbContext.Sources.Where(source => source.Id == occurrence.SourceId).Select(source => source.Name).First(),
-            })
-            .SingleOrDefaultAsync(cancellationToken);
-        return row is null ? null : new StoredEvent(row.Event, row.SourceName);
+        return [.. rows.Select(row => new EventListItem(
+            row.Id,
+            row.ClientEventId.Value,
+            row.SourceId,
+            row.SourceName,
+            row.OccurredAt,
+            row.ReceivedAt,
+            EventMapping.ToContract(row.Severity),
+            EventMapping.EnvironmentOrNull(row.Environment),
+            row.Endpoint?.Value,
+            row.HttpStatus,
+            row.DurationMs,
+            row.Message,
+            EventMapping.ToContract(row.ErrorCategory),
+            row.CorrelationId?.Value,
+            row.IncidentId,
+            HasException: row.ExceptionType is not null,
+            row.ExceptionType,
+            row.RedactionCount))];
     }
 
     /// <summary>The scope, the period and every filter that was given; several values of one filter match any of them.</summary>

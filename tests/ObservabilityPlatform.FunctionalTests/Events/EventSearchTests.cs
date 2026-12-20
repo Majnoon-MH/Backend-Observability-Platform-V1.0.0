@@ -42,7 +42,8 @@ public sealed class EventSearchTests(ApiFixture api) : IClassFixture<ApiFixture>
 
         var error = result.Items.Single(item => item.EventId == "e3");
         error.ReceivedAt.ShouldBeInRange(Start, DateTimeOffset.UtcNow);
-        (error with { Id = Guid.Empty, ReceivedAt = default }).ShouldBe(new EventListItem(
+        error.IncidentId.ShouldNotBeNull("an exception event belongs to its incident (D-054)");
+        (error with { Id = Guid.Empty, ReceivedAt = default, IncidentId = null }).ShouldBe(new EventListItem(
             Guid.Empty, "e3", source.Id, source.Name, Start.AddSeconds(3), default, Severity.Error, "production", "POST /api/orders", 500,
             812.4, "Order creation failed", ErrorCategory.Database, "corr-b", IncidentId: null, HasException: true,
             "Npgsql.PostgresException", RedactionCount: 0));
