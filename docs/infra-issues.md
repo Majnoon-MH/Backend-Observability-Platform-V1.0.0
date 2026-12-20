@@ -15,6 +15,8 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-036 | A plan test expected the summary's percentile to use the duration index on the 60,000-event seed; there the planner rightly reads the small table | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 7 · MEH-D |
+| IS-035 | The summary's 95th percentile took 6–8.6 s over 30 days at 1M events (whole-table scan, sort spilled to disk) | Bug (performance) | Medium | Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 | 2026-12-20 · Step 7 · MEH-D |
 | IS-034 | Five new Step 6 tests had wrong expectations (a test model counted a re-sent event twice, a dictionary compared in order, list order and review timing assumed wrongly, a changed stored event) | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 6 · MEH-D |
 | IS-033 | EF Core logged handled conflicts (a duplicate source name, two first sign-ins at once) as two errors each | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
 | IS-032 | EF Core logged a warning for every new event-search shape, and one per start for loading a person | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
@@ -51,6 +53,20 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-036: A plan test that only holds on large tables
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 7, PC `MEH-D`
+- **Symptom:** A new `EventSearchPlanTests` case expected an index-only scan of `ix_events_duration_sort_occurred_at_id` for the summary's percentile; on the 60,000-event seed the plan had none.
+- **Root cause:** An aggregate over the whole period reads every row of the period; on a small table, scanning the table is cheaper than the index, and the planner knows it. At 1,000,000 events it does choose the index. Unlike the page queries (which stop after 50 rows), this can't be pinned on a small seed.
+- **Fix:** The test was removed. The plan at 1,000,000 events is recorded in ARCHITECTURE §7.6, and Step 10 measures again at 10,000,000.
+- **Verification:** Integration tier green.
+
+### IS-035: The summary's percentile was slow over 30 days
+- **Type:** Bug (performance) · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 · **Found:** 2026-12-20, Step 7, PC `MEH-D`
+- **Symptom:** Measuring the new summary at 1,002,011 seeded events: `percentile_cont(0.95)` over 30 days took 6.1–8.6 s; with the other two queries a cold 30-day summary took well over 10 s.
+- **Root cause:** The query read `duration_ms` from the whole table (282 MB) and sorted about 960,000 values with the default 4 MB `work_mem`, spilling to disk.
+- **Fix:** The percentile reads `duration_sort` with `duration_sort >= 0`, which is exactly "has a duration" (D-050), so an index-only scan of the duration index is enough; the summary's transaction sets `work_mem` to 64 MB, so the sort stays in memory. Results are identical (checked on the 1M database: 1,562.68 ms over 963,185 samples both ways), and the integration tests of `percentile_cont`'s definition still pass.
+- **Verification:** Warm: 0.56–0.98 s for the percentile, about 2.2 s for the whole 30-day summary (ARCHITECTURE §7.6). Still open: cold, the failing-endpoints query took 20.8 s reading the table under the VM's load. The cache hides it for repeated views; Step 10 measures the 10M target and decides between a covering index and rollups.
 
 ### IS-034: Wrong expectations in new Step 6 tests
 - **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-20, before commit) · **Found:** 2026-12-20, Step 6, PC `MEH-D`

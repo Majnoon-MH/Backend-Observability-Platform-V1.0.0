@@ -12,10 +12,10 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 7, Operational summary metrics (⬜ next) |
-| **Branch** | `step/07-metrics` (create it from `main`) |
-| **Last checkpoint** | CP-06 (2026-12-20, tag `cp-06`, local only) |
-| **Next action** | Start Step 7 from the top of its task list. The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Step** | 8, Administration, audit and security visibility (⬜ next) |
+| **Branch** | `step/08-admin-audit` (create it from `main`) |
+| **Last checkpoint** | CP-07 (2026-12-20, tag `cp-07`, local only) |
+| **Next action** | Start Step 8 from the top of its task list; P-005 is due at this step (decide with the Recommended option and record it). The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
 | **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081 (Windows reserved the defaults). On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
 
 ---
@@ -31,7 +31,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 4 | Event collection (ingestion) | F1, F2, S4, S6, Workflow A | L | ✅ | CP-04 |
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ✅ | CP-05 |
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ✅ | CP-06 |
-| 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ⬜ | CP-07 |
+| 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ✅ | CP-07 |
 | 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ⬜ | CP-08 |
 | 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ⬜ | CP-09 |
 | 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ⬜ | CP-10 = **MVP ready** |
@@ -240,17 +240,19 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 **Branch:** `step/07-metrics` · **Spec:** F6, Workflow E, rule 6 · **Acceptance:** AC-13, AC-14, AC-15, AC-16
 
 **Tasks**
-- [ ] `GET /api/v1/metrics/summary?from&to[&sourceId][&refresh=true]`: counts for every severity (zero-filled), top 10 endpoints by Error + Critical count (deterministic tie-break), `p95Ms` with `sampleSize`, the period echoed back, `generatedAt`, `fromCache`
-- [ ] HybridCache with a short TTL and scope-aware keys; `refresh=true` bypasses it
-- [ ] Wording guard: the response and docs never claim availability or overall health (F6)
+- [x] `GET /api/v1/metrics/summary?from&to[&sourceId][&refresh=true]`: counts for every severity (zero-filled), top 10 endpoints by Error + Critical count (deterministic tie-break), `p95Ms` with `sampleSize`, the period echoed back, `generatedAt`, `fromCache` (D-057)
+- [x] HybridCache with a short TTL and scope-aware keys; `refresh=true` bypasses it (D-058)
+- [x] Wording guard: the response and docs never claim availability or overall health (F6); unit and functional tests check the names and the answer
 
 **Tests:** unit (period validation, response shaping) · integration (percentile correctness against known datasets: empty, a single sample, ties, large set; top-10 ordering) · functional (period echo, refresh semantics, scope isolation) · E2E (Workflow E: summary, then drill down into events and incidents).
 
-**Checkpoint CP-07**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-07**: ✅ reached
+- Date: 2026-12-20 · Tag: `cp-07` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,244/1,244 · integration 160/160 · functional 323/323 (the authorization matrix now has 190 cases: 19 endpoints × 10 callers) · e2e 31/31 (Workflow E added; under another project's load, with the IS-031 retries) · smoke 7/7 against the Compose stack, with a smoke key and the dev operator's token.
+- Coverage: overall line 99.94% / branch 98.52% (gates 85/80) · critical Incidents 100.00% / 98.77% · Ingestion 100.00% / 98.36% · Domain 100.00% / 99.65% · Identity and access 100.00% / 96.60% · Audit writer 99.48% / 97.62% (gates 95/90). Metrics code isn't a critical module; it is covered by the overall gate.
+- Measurements: the summary at 1,002,011 seeded events (ARCHITECTURE §7.6): warm about 0.1 s for 24 hours and 2.2 s for 30 days; the percentile went from 6–8.6 s to 0.56–0.98 s (IS-035). Cold 30-day summaries are slower (20.8 s for the failing endpoints under the VM's load): left to Step 10's performance check.
+- Exit criteria checked: counts for every severity over exactly the echoed half-open period; the top 10 failing endpoints by Error + Critical with a byte-order tie-break; the 95th percentile matches `percentile_cont` on known and random sets, `null` without durations; results are reused per period and scope until `refresh`, and a person limited to some sources never sees another scope's numbers; nothing in the contract or the docs claims availability or health; Workflow E's drill-down numbers match.
+- Notes: D-057 and D-058 were decided by Claude with the Recommended options (the user's standing instruction). IS-035 and IS-036 were logged. New package `Microsoft.Extensions.Caching.Hybrid` 10.11.1 (D-020's built-in HybridCache). New setting `Metrics:CacheSeconds` (OPERATIONS §4). Contract: `GET /api/v1/metrics/summary` is real (hand-off §13).
 
 ---
 
@@ -308,7 +310,7 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 - [ ] Acceptance traceability matrix in TESTING.md §7 complete: every AC has a passing test
 - [ ] OpenAPI contract snapshot test (protects the front-end contract); `docs/api/openapi.json` published
 - [ ] `docs/OPERATIONS.md` (database roles and migrations written in Step 2): deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests
-- [ ] Baseline performance check against the ARCHITECTURE §11 targets (results recorded, not assumed)
+- [ ] Baseline performance check against the ARCHITECTURE §11 targets (results recorded, not assumed); for the summary at 10M events, decide between a covering index for failures and hourly rollups (ARCHITECTURE §7.6, measured in Step 7)
 - [ ] Final coverage report, release notes, tag `v1.0.0`
 
 **Checkpoint CP-10 (MVP functionally ready)**: ⬜ not reached

@@ -72,6 +72,8 @@ Every technical and product decision for this project is recorded here, so that 
 | D-054 | Incident grouping at ingestion | One SQL upsert per submission in the ingestion transaction, in incident-key order, with the domain's rules (seen period, highest severity, counts, occurrences since review); events linked in the same statement; no backfill; a review always rewrites the since-review counter | Recommended · Cleanest | Claude | Accepted |
 | D-055 | Incident list and review contract | Optional filters (status, severity, source, endpoint, last-seen period without a maximum), `LastSeen`/`Occurrences` order, exact totals; details with `allowedNextStatuses` and who changed the status last; history newest first; a status change answers with the updated incident | Recommended · Cleanest | Claude | Accepted |
 | D-056 | Time format on the wire | Responses write UTC as `+00:00` (System.Text.Json's format for `DateTimeOffset`); requests accept `Z` or any offset. Refines D-024's "with `Z`" | Recommended · Fastest | Claude | Accepted |
+| D-057 | Summary metrics contract | `GET /metrics/summary?from&to&sourceId&refresh`; the default period ends at the next whole minute so requests share a cache entry; zero-filled `eventsBySeverity` keyed by severity name; top 10 endpoints by Error + Critical, ties byte order; `p95Ms` (`percentile_cont`) with `sampleSize`; `period`, `generatedAt`, `fromCache` | Recommended · Cleanest | Claude | Accepted |
+| D-058 | Summary cache | HybridCache (in memory) for `Metrics:CacheSeconds` (default 30 s), keyed by the exact period, a hash of the scope and of the chosen sources; `refresh=true` recomputes and replaces the entry; the three aggregates run in one read-only REPEATABLE READ batch | Recommended · Fastest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -414,3 +416,18 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 6) · **Labels:** Recommended · Fastest
 - **Decision:** Responses keep System.Text.Json's format for `DateTimeOffset`: UTC with an explicit offset, `2026-12-19T10:15:30.123+00:00`, with trailing zeros of the fraction left out. Requests accept `Z` or any offset. Clients parse times as ISO-8601 rather than matching on `Z`. This refines D-024, which said "with `Z`"; the behaviour has been the same since CP-03 (IS-029).
 - **Rejected:** a custom converter that writes `Z` (changes every response and every stored audit snapshot for no gain in meaning).
+
+### D-057: Summary metrics contract
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 7) · **Labels:** Recommended · Cleanest
+- **Decision:** `GET /api/v1/metrics/summary` (`metrics.read`) takes `from`, `to`, `sourceId` (repeat, at most 50, inside the scope) and `refresh`. Without `to`, the period ends at the **next whole minute** (and starts 24 hours earlier), so requests within the same minute ask for the same period and share a cached result; the period may not exceed 30 days and is always echoed. The answer is `{ period, generatedAt, fromCache, eventsBySeverity, topFailingEndpoints, requestDuration }`:
+  - `eventsBySeverity`: every severity, zero-filled, keyed by its name (`Information`, `Warning`, `Error`, `Critical`), in that order.
+  - `topFailingEndpoints`: at most 10 `{ endpoint, errorCount }` counting Error and Critical events that have an endpoint, most first; ties in byte order of the endpoint (`COLLATE "C"`), the same on every server.
+  - `requestDuration`: `p95Ms` = PostgreSQL `percentile_cont(0.95)` over the events with a duration (linear interpolation), `null` without any, and `sampleSize`.
+  - Field names and descriptions never speak of availability, uptime or health (spec F6); tests check both.
+- **Rejected:** the period ending exactly at "now" (every request a different period, so the cache never helps); a list of severities instead of an object (a UI looks values up by name).
+
+### D-058: Summary cache
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 7) · **Labels:** Recommended · Fastest
+- **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements).
+- **Consequences:** each API instance has its own cache (D-018's scaling path: a distributed L2 later). Cached numbers can be up to `CacheSeconds` old, which the answer says.
+- **Rejected:** caching per person (two people with the same scope would compute the same numbers twice); no cache (every page view would run three aggregates over up to 30 days).
