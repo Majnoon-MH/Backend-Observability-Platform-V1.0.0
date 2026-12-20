@@ -9,12 +9,14 @@ using ObservabilityPlatform.Application.Incidents;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
 using ObservabilityPlatform.Application.Ingestion;
+using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Infrastructure.Administration;
 using ObservabilityPlatform.Infrastructure.Audit;
 using ObservabilityPlatform.Infrastructure.Events;
 using ObservabilityPlatform.Infrastructure.Incidents;
 using ObservabilityPlatform.Infrastructure.Identity;
 using ObservabilityPlatform.Infrastructure.Ingestion;
+using ObservabilityPlatform.Infrastructure.Metrics;
 using ObservabilityPlatform.Infrastructure.Persistence;
 
 namespace ObservabilityPlatform.Infrastructure;
@@ -62,6 +64,13 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IEventQueries, EventQueries>();
         services.AddScoped<IIncidentQueries, IncidentQueries>();
         services.AddScoped<IIncidentRepository, IncidentRepository>();
+
+        services.AddOptions<MetricsOptions>()
+            .Bind(configuration.GetSection(MetricsOptions.SectionName))
+            .Validate(options => options.IsValid, $"{MetricsOptions.SectionName}:CacheSeconds must be between 1 and {MetricsOptions.MaxCacheSeconds}.")
+            .ValidateOnStart();
+        services.AddHybridCache();
+        services.AddScoped<IMetricsQueries, MetricsQueries>();
         services.AddSingleton<BackgroundAuditFlusher>();
         services.AddHostedService<BackgroundAuditFlushService>();
 
