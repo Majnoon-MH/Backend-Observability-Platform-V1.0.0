@@ -268,6 +268,7 @@ public sealed class EventPayloadReaderTests
     [InlineData(0, 0, 0, 0, "0 seconds")]
     [InlineData(0, 0, 0, 1, "1 second")]
     [InlineData(0, 0, 1, 30, "90 seconds")]
+    [InlineData(0, 0, 1, 0, "1 minute")]
     [InlineData(0, 0, 5, 0, "5 minutes")]
     [InlineData(0, 1, 0, 0, "1 hour")]
     [InlineData(0, 36, 0, 0, "36 hours")]
@@ -393,6 +394,22 @@ public sealed class EventPayloadReaderTests
         var result = Read("{" + Valid + ", \"attributes\": {" + attributes + "} }");
 
         result.Errors.ShouldBe([new IngestIssue("attributes", IngestIssueCodes.InvalidValue, "attributes must not have more than 32 entries.")]);
+    }
+
+    [Fact]
+    public void ValuesOfExactlyTheMaximumLength_AreStoredWhole()
+    {
+        var attributes = string.Join(", ", Enumerable.Range(1, Event.MaxAttributes - 1).Select(index => $"\"a{index}\": {index}"));
+        var message = new string('m', Event.MessageMaxLength);
+        var value = new string('v', Event.AttributeValueMaxLength);
+
+        var result = Read("{" + Valid + $$""", "message": "{{message}}", "attributes": { "a0": "{{value}}", {{attributes}} } }""");
+
+        var occurrence = result.ValidEvent.ShouldNotBeNull();
+        result.Warnings.ShouldBeEmpty();
+        occurrence.Message.ShouldBe(message);
+        occurrence.Attributes.Count.ShouldBe(32);
+        occurrence.Attributes["a0"].ShouldBe(value);
     }
 
     [Fact]

@@ -44,14 +44,19 @@ public sealed class SignInHandlerTests
     public async Task FirstSignIn_OfABootstrapUser_AppliesTheConfiguredAccess_AndSaysSo()
     {
         var sourceId = TestData.NewId();
-        _bootstrap.Users.Add(new BootstrapUser { Subject = "person-1", Roles = { Role.Auditor, Role.Operator }, SourceIds = { sourceId } });
+        var otherId = TestData.NewId();
+        _bootstrap.Users.Add(new BootstrapUser { Subject = "person-1", Roles = { Role.Auditor, Role.Operator }, SourceIds = { otherId, sourceId } });
 
         var user = (await SignInAsync(Identity())).Value;
 
         user.Roles.ShouldBe([Role.Operator, Role.Auditor], ignoreOrder: true);
-        user.SourceIds.ShouldBe([sourceId]);
+        user.SourceIds.ShouldBe([sourceId, otherId], ignoreOrder: true);
         user.AllSources.ShouldBeFalse();
-        _audit.Drafts.ShouldHaveSingleItem().Note!.ShouldContain("Bootstrap:Users");
+        var draft = _audit.Drafts.ShouldHaveSingleItem();
+        draft.Note!.ShouldContain("Bootstrap:Users");
+        var ordered = new[] { sourceId, otherId }.Order().ToArray();
+        draft.After.ShouldBe(
+            $$"""{"displayName":"Pat Person","roles":["Operator","Auditor"],"allSources":false,"sourceIds":["{{ordered[0]}}","{{ordered[1]}}"]}""");
     }
 
     [Fact]
@@ -162,6 +167,18 @@ public sealed class SignInHandlerTests
         var user = (await SignInAsync(Identity(name: "Pat Renamed"))).Value;
 
         user.DisplayName.ShouldBe("Pat Renamed");
+        _unitOfWork.Saves.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AProfileChange_TogetherWithALaterVisit_IsSavedOnce()
+    {
+        var stored = StoreKnownPerson();
+        _time.Advance(PlatformUser.SeenInterval);
+
+        await SignInAsync(Identity(name: "Pat Renamed"));
+
+        (stored.DisplayName, stored.LastSeenAt).ShouldBe(("Pat Renamed", _time.GetUtcNow()));
         _unitOfWork.Saves.ShouldBe(1);
     }
 

@@ -70,8 +70,11 @@ public sealed class PlatformUserTests
         PlatformUser.Provision(TestData.NewId(), Issuer, subject, null, null, TestData.Now).Error!.Target.ShouldBe("subject");
 
     [Fact]
-    public void Provision_IssuerTooLong_Fails() =>
+    public void Provision_IssuerAndSubject_HaveAMaximumLength()
+    {
         PlatformUser.Provision(TestData.NewId(), new string('i', 501), "s", null, null, TestData.Now).Error!.Target.ShouldBe("issuer");
+        PlatformUser.Provision(TestData.NewId(), new string('i', 500), new string('s', 255), null, null, TestData.Now).IsSuccess.ShouldBeTrue();
+    }
 
     [Fact]
     public void UpdateProfile_ReportsWhetherSomethingChanged()
@@ -107,6 +110,7 @@ public sealed class PlatformUserTests
 
         user.Roles.ShouldBe([Role.Operator, Role.Administrator], ignoreOrder: true);
         user.RoleAssignments.ShouldContain(operatorAssignment);
+        user.RoleAssignments.Select(assignment => assignment.Role).ShouldBe([Role.Operator, Role.Administrator], "new roles are added in role order");
         user.HasPermission(PlatformPermissions.UsersManage).ShouldBeTrue();
         user.HasPermission(PlatformPermissions.AuditRead).ShouldBeTrue();
         user.HasPermission(PlatformPermissions.UsersManagePrivileged).ShouldBeFalse();

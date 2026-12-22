@@ -83,6 +83,7 @@ public sealed class TextRulesTests
             ("reversed \uDE00\uD83D", "reversed \uFFFD\uFFFD"),
             ("ends high \uD83D", "ends high \uFFFD"),
             ("\0", "\uFFFD"),
+            ("\0 pair \U0001F600 kept", "\uFFFD pair \U0001F600 kept"),
         ];
 
         foreach (var (value, expected) in cases)

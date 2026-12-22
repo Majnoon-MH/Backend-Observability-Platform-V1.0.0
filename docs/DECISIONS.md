@@ -77,12 +77,15 @@ Every technical and product decision for this project is recorded here, so that 
 | D-059 | Keycloak sign-in failures | They stay in Keycloak's event log; the platform's security view shows only what its API refused (resolves P-005) | Fastest | Claude | Accepted |
 | D-060 | User administration rules | Roles and source access are replaced as a whole (`PUT`); only a SuperAdministrator changes admin roles or admins; nobody changes themselves; one active SuperAdministrator always stays, checked under an advisory lock; names ordered with PostgreSQL's language-neutral ICU collation | Recommended · Cleanest | Claude | Accepted |
 | D-061 | Audit and security queries | `GET /audit` (period, category, action, actor, target) newest first with a capped total; `GET /security/activity` adds the per-minute counts into totals and the ten busiest callers and addresses | Recommended · Cleanest | Claude | Accepted |
+| D-062 | Data retention and controlled cleanup | Events 90 days, incidents 400 days after last seen, audit and security records 7 years (resolves P-001); a manual, audited cleanup script run by the database owner, a rehearsal by default, with legal holds; nothing is deleted automatically | Recommended · Cleanest | Claude | Accepted |
+| D-063 | Security hardening | Rate limit per person on every endpoint for people; 30 s request timeout (`504 timeout`); forwarded headers only from configured proxies; HSTS; required database TLS unless switched off; weekly dependency check; STRIDE threat model | Recommended · Cleanest | Claude | Accepted |
+| D-064 | Mutation testing | Stryker.NET 5.2 on `Domain` and `Application` with the unit tests, score at least 80%, through `mutation.ps1`; weekly in CI, not on every push | Recommended · Fastest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
 | ID | Question | Step | Options (labels) |
 |---|---|---|---|
-| P-001 | Retention periods for events, incidents, audit and security records | 9 | Proposed defaults: events 90 days, incidents 400 days after last seen, audit & security records 7 years (Recommended). Shorter defaults, e.g. 30 days / 180 days / 2 years (Fastest). Make each value configurable either way. |
+| ~~P-001~~ | ~~Retention periods for events, incidents, audit and security records~~ | Resolved by D-062 | 90 days / 400 days after last seen / 7 years (Recommended). The user can still overrule it; confirm with legal before production |
 | ~~P-002~~ | ~~Should Auditors see full exception details (stack traces)?~~ | Resolved by D-036 | No (least privilege); the user can still overrule it |
 | P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
 | ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
@@ -460,3 +463,28 @@ Every technical and product decision for this project is recorded here, so that 
   - A functional test performs **every** audited action for real and finds it through `GET /audit`; a new action without such a proof fails the build.
 - **Consequences:** auditors see every source's records, whatever their source access: the audit log is about people and the platform, and it holds no event contents.
 - **Rejected:** free-text search over `before`/`after` (needs another index, invites putting data into the audit to search for it); an export endpoint (Phase 2).
+
+### D-062: Data retention and controlled cleanup (resolves P-001)
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 9) · **Labels:** Recommended · Cleanest
+- **Context:** S8 asks for documented periods, a separate rule for audit history, and a cleanup that is controlled and never silent. Automated cleanup is P3.
+- **Decision:** the periods and rules are in [DATA-RETENTION.md](DATA-RETENTION.md). `properties/scripts/retention-cleanup.sql` applies them when the database owner runs it: it ends with `ROLLBACK` as delivered, needs an approver's name, respects legal holds per source, and writes a `retention.cleanup` audit entry in the same transaction. It lifts the append-only triggers only inside that transaction.
+- **Consequences:** the periods live in the script and the policy, not in an application setting: a setting that nothing reads would promise a cleanup that doesn't happen. A unit test keeps the two equal and requires a rule for every table. The user can still change the periods.
+- **Rejected:** a scheduled job in the API (needs delete rights for the application role, which D-017 and D-030 refuse on purpose; P3 can add a separate job with its own role, and partitions make it cheap); keeping review history longer than its incident (the audit log already has every status change for 7 years).
+
+### D-063: Security hardening
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 9) · **Labels:** Recommended · Cleanest
+- **Decision:**
+  - **People's rate limit:** a token bucket per person (`RateLimits:People`, default 10 requests/s, burst 40) over all endpoints for people. `RequirePermission` and `RequireSignedInUser` add it with the access rule, so no endpoint can miss it. The burst is 40 instead of the planned 20, because one page of the front-end can send several requests at once. Refusals name the person in `security.rate_limited`.
+  - **Request timeout:** `RequestLimits:Timeout` (default 30 s, 1 s to 10 min). The request and its database query are cancelled, and the answer is `504` with the new code `timeout`. A database command that gives up first gets the same answer.
+  - **Reverse proxy:** `ReverseProxy:KnownProxies`/`KnownNetworks`/`ForwardLimit`. Without them `X-Forwarded-*` is ignored, also from this machine, because anyone can send it. The forwarded host name is never used.
+  - **HTTPS:** `Strict-Transport-Security` for one year when the client's own connection was HTTPS, never for localhost. Redirecting HTTP to HTTPS is the proxy's job.
+  - **Database TLS:** `Database:RequireTls` is `true` by default: the API doesn't start unless every connection string has `SSL Mode` `Require`, `VerifyCA` or `VerifyFull`, since Npgsql's default silently falls back to plain text. Development, Compose and tests switch it off explicitly.
+  - **Headers and CORS:** `Cross-Origin-Resource-Policy: same-origin` added, Kestrel's `Server` header removed, CORS limited to the methods that exist (`GET`, `POST`, `PUT`).
+  - **Dependencies:** a known vulnerability already breaks the build (`NuGetAudit`); a weekly CI run finds new ones without a code change, and Dependabot proposes updates. A container image scan stays optional: the base image has no shell or package manager, and Dependabot follows it.
+- **Consequences:** an existing deployment must add `SSL Mode` to its connection strings, or set `Database__RequireTls=false` on purpose. Floods without valid credentials are the proxy's job (THREAT-MODEL §3).
+- **Rejected:** trusting forwarded headers from any address (lets callers forge the address in security records); one limit for people and sources together (they have very different patterns).
+
+### D-064: Mutation testing
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 9) · **Labels:** Recommended · Fastest
+- **Decision:** `mutation.ps1` runs Stryker.NET on `Domain` and `Application` with the unit tests and fails below 80%. All mutators count, message texts included. It runs weekly in CI and before a checkpoint that changes these projects, not on every push, because it takes minutes per project.
+- **Rejected:** mutating `Infrastructure` and `Api` too (their proofs are integration and functional tests; each mutant would need PostgreSQL, which takes hours); ignoring string mutations (a better score without better tests).

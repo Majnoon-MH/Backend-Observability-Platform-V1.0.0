@@ -23,6 +23,38 @@ public sealed class StartupTests(PostgresServerFixture server)
         exception.ToString().ShouldContain("ConnectionStrings:Platform is required.");
     }
 
+    [Theory]
+    [InlineData("Database:RequireTls", "true", "ConnectionStrings:Platform must ask for an encrypted connection")]
+    [InlineData("ReverseProxy:KnownProxies:0", "proxy.internal", "ReverseProxy:KnownProxies contains an invalid IP address 'proxy.internal'")]
+    [InlineData("RequestLimits:Timeout", "00:00:00", "RequestLimits:Timeout must be between 00:00:01 and 00:10:00.")]
+    [InlineData("RateLimits:People:TokenLimit", "0", "RateLimits:People:TokenLimit must be at least 1.")]
+    public async Task AnUnsafeOrBrokenSetting_FailsFast_WithoutQuotingThePassword(string setting, string value, string expected)
+    {
+        await using var factory = new FunctionalApiFactory(
+            "Host=db.example;Username=app;Password=canary-9d2e", new Dictionary<string, string?> { [setting] = value });
+
+        var exception = Should.Throw<Exception>(() => factory.CreateClient());
+
+        exception.ToString().ShouldContain(expected);
+        exception.ToString().ShouldNotContain("canary-9d2e");
+    }
+
+    [Fact]
+    public async Task AllowedHosts_RefusesOtherHostNames()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await server.CreateDatabaseAsync(cancellationToken);
+        await using var factory = new FunctionalApiFactory(
+            database.ApplicationConnectionString, new Dictionary<string, string?> { ["AllowedHosts"] = "observability.example" });
+        using var client = factory.CreateClient();
+
+        using var expected = await client.GetAsync(new Uri("http://observability.example/health/live"), cancellationToken);
+        using var other = await client.GetAsync(new Uri("http://evil.example/health/live"), cancellationToken);
+
+        expected.StatusCode.ShouldBe(HttpStatusCode.OK);
+        other.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task ApplyMigrationsOnStartup_MigratesAnEmptyDatabaseAsTheOwnerBeforeServing()
     {

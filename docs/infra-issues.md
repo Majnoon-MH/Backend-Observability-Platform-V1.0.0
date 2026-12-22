@@ -15,6 +15,9 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-044 | A failed build went unnoticed because its output was piped into `tail`, so the unit tests that followed ran on the previous binaries and passed | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
+| IS-043 | A new retention test expected the database owner to be called `observability`; in the test container it is `postgres` | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 9 · MEH-D |
+| IS-042 | A PC restart stopped a mutation run and an integration run; the integration run left its PostgreSQL container behind | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
 | IS-041 | After the NuGet cache moved to D:, `reportgenerator` failed ("Run dotnet tool restore…") although `dotnet tool restore` succeeded, so `coverage.ps1` stopped before the gates | Env | Medium | Fixed (2026-12-22) | 2026-12-22 · Step 8 · MEH-D |
 | IS-040 | Three new Step 8 tests had wrong expectations (someone with two roles missing from a role filter, the outcome of a failed authentication, the parameter that a too-long period is reported under) | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 8 · MEH-D |
 | IS-039 | `GET /admin/users` always failed: its ordering couldn't be translated to SQL | Bug | High | Fixed (2026-12-22, before release; found by the first integration run) | 2026-12-22 · Step 8 · MEH-D |
@@ -58,6 +61,27 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-044: A piped build hid its failure
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 9, PC `MEH-D`
+- **Symptom:** `dotnet build … | tail && dotnet test --no-build` reported 1,352 passing tests right after a compile error; the new tests were missing from the count.
+- **Root cause:** In a shell, a pipeline has the exit code of its last command, here `tail`.
+- **Fix:** `set -o pipefail` before such commands. The project's own scripts aren't affected: `Invoke-Native` checks every exit code.
+- **Prevention:** Compare the number of tests with the expected one before trusting a result.
+
+### IS-043: Wrong owner name in a retention test
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-22, before commit) · **Found:** 2026-12-22, Step 9
+- **Symptom:** `RetentionCleanupTests.Committed_ItRemovesExactlyWhatIsPastItsPeriod_AndRecordsItself` expected "run as database role observability" in the audit note and got "postgres".
+- **Root cause:** The test container's owner is its superuser `postgres`; only Compose and production name the owner `observability`.
+- **Fix:** The test reads the name from the owner's connection string.
+- **Verification:** All 6 retention tests pass.
+
+### IS-042: Test runs lost in a PC restart
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 9, PC `MEH-D`
+- **Symptom:** After the restart a stopped PostgreSQL container with a random name was left, the Application mutation run had no result, and the work of Step 9 was still uncommitted.
+- **Root cause:** Testcontainers' cleanup container (Ryuk) stops together with Docker, so it couldn't remove the database container.
+- **Fix:** The container was removed with its volume, after its labels (`org.testcontainers`) and creation time showed that it came from the interrupted run. No file was damaged (checked for zero bytes, BOM and line endings), and both runs were repeated.
+- **Prevention:** Commit work in progress on the step branch before long runs. To find such leftovers: `docker ps -a --filter label=org.testcontainers=true`. Other projects on this PC use Testcontainers too, so check the creation time first.
 
 ### IS-041: Local .NET tools still pointed at the old package folder
 - **Type:** Env · **Severity:** Medium · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 8, PC `MEH-D`

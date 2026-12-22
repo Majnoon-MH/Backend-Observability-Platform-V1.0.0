@@ -18,6 +18,9 @@ public static class AuditActions
     public const string UserDisabled = "user.disabled";
     public const string UserEnabled = "user.enabled";
     public const string BootstrapSuperAdministratorApplied = "bootstrap.super_administrator_applied";
+
+    /// <summary>Written by <c>properties/scripts/retention-cleanup.sql</c>, not by the application (D-062).</summary>
+    public const string RetentionCleanup = "retention.cleanup";
     public const string AuthenticationFailed = "security.authentication_failed";
     public const string AccessDenied = "security.access_denied";
     public const string MfaRequired = "security.mfa_required";
@@ -38,6 +41,7 @@ public static class AuditActions
         [UserDisabled] = AuditCategory.Administration,
         [UserEnabled] = AuditCategory.Administration,
         [BootstrapSuperAdministratorApplied] = AuditCategory.Administration,
+        [RetentionCleanup] = AuditCategory.Administration,
         [AuthenticationFailed] = AuditCategory.Security,
         [AccessDenied] = AuditCategory.Security,
         [MfaRequired] = AuditCategory.Security,
@@ -60,6 +64,7 @@ public static class AuditActions
         UserDisabled,
         UserEnabled,
         BootstrapSuperAdministratorApplied,
+        RetentionCleanup,
         AuthenticationFailed,
         AccessDenied,
         MfaRequired,

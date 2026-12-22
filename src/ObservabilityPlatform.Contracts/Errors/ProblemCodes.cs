@@ -24,6 +24,7 @@ public static class ProblemCodes
     public const string UnsupportedMediaType = "unsupported-media-type";
     public const string RateLimited = "rate-limited";
     public const string InternalError = "internal-error";
+    public const string Timeout = "timeout";
     public const string ServiceUnavailable = "service-unavailable";
 
     /// <summary>Builds the RFC 9457 <c>type</c> value for a code.</summary>

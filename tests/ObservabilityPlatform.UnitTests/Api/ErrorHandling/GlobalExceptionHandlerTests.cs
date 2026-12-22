@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
 using ObservabilityPlatform.Api.ErrorHandling;
+using ObservabilityPlatform.Contracts.Errors;
 
 namespace ObservabilityPlatform.UnitTests.Api.ErrorHandling;
 
@@ -40,6 +42,26 @@ public sealed class GlobalExceptionHandlerTests
         problem.Status.ShouldBe(status);
         problem.Title.ShouldBe(GlobalExceptionHandler.BadRequestTitle);
         problem.Detail.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_ATimeoutAnywhereInTheChain_Is504()
+    {
+        var writer = new RecordingProblemDetailsService();
+        var handler = new GlobalExceptionHandler(writer, NullLogger<GlobalExceptionHandler>.Instance);
+        var httpContext = new DefaultHttpContext();
+        var exception = new InvalidOperationException("transient", new NpgsqlException("reading from db.internal", new TimeoutException()));
+
+        (await handler.TryHandleAsync(httpContext, exception, TestContext.Current.CancellationToken)).ShouldBeTrue();
+
+        httpContext.Response.StatusCode.ShouldBe(504);
+        var problem = writer.Written.ShouldHaveSingleItem().ProblemDetails;
+        problem.Status.ShouldBe(504);
+        problem.Title.ShouldBe("The request took too long");
+        problem.Detail.ShouldBe("The request was cancelled because it took too long. Try again, or ask for less, such as a shorter period.");
+        problem.Extensions["code"].ShouldBe(ProblemCodes.Timeout);
+        GlobalExceptionHandler.IsTimeout(new InvalidOperationException("other", new NpgsqlException("refused"))).ShouldBeFalse();
+        GlobalExceptionHandler.IsTimeout(null).ShouldBeFalse();
     }
 
     [Fact]

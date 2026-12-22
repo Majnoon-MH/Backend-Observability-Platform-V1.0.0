@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Timeouts;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Contracts.Errors;
@@ -12,12 +13,17 @@ public sealed class RequestLimitSettings
     public const string SectionName = "RequestLimits";
     public const long MinimumBodyBytes = 1_024;
     public const long MaximumBodyBytes = 100 * 1_024 * 1_024;
+    public static readonly TimeSpan MinimumTimeout = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan MaximumTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>The largest request body, for every endpoint that doesn't declare its own limit.</summary>
     public long MaxBodyBytes { get; set; } = 64 * 1_024;
 
     /// <summary>The largest request body for <c>POST /api/v1/ingest/events</c>.</summary>
     public long MaxIngestionBodyBytes { get; set; } = 5 * 1_024 * 1_024;
+
+    /// <summary>How long a request may take before it is cancelled, database work included, and answered with <c>504</c>.</summary>
+    public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(30);
 }
 
 public sealed class RequestLimitSettingsValidator : IValidateOptions<RequestLimitSettings>
@@ -28,6 +34,12 @@ public sealed class RequestLimitSettingsValidator : IValidateOptions<RequestLimi
         var failures = new List<string>();
         Check(nameof(RequestLimitSettings.MaxBodyBytes), options.MaxBodyBytes, failures);
         Check(nameof(RequestLimitSettings.MaxIngestionBodyBytes), options.MaxIngestionBodyBytes, failures);
+        if (options.Timeout < RequestLimitSettings.MinimumTimeout || options.Timeout > RequestLimitSettings.MaximumTimeout)
+        {
+            failures.Add($"{RequestLimitSettings.SectionName}:{nameof(RequestLimitSettings.Timeout)} must be between " +
+                         $"{RequestLimitSettings.MinimumTimeout} and {RequestLimitSettings.MaximumTimeout}.");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 
@@ -50,8 +62,30 @@ internal static class RequestLimitsSetup
             .Bind(configuration.GetSection(RequestLimitSettings.SectionName))
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<RequestLimitSettings>, RequestLimitSettingsValidator>();
+
+        services.AddRequestTimeouts();
+        services.AddOptions<RequestTimeoutOptions>().Configure<IOptions<RequestLimitSettings>>((options, limits) =>
+            options.DefaultPolicy = new RequestTimeoutPolicy
+            {
+                Timeout = limits.Value.Timeout,
+                TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+                WriteTimeoutResponse = WriteTimeoutAsync,
+            });
         return services;
     }
+
+    /// <summary>The answer to a request that took too long; also used when the database gives up first.</summary>
+    public static ProblemDetails TimedOut() => new()
+    {
+        Status = StatusCodes.Status504GatewayTimeout,
+        Title = "The request took too long",
+        Detail = "The request was cancelled because it took too long. Try again, or ask for less, such as a shorter period.",
+        Extensions = { ["code"] = ProblemCodes.Timeout },
+    };
+
+    private static Task WriteTimeoutAsync(HttpContext context) =>
+        context.RequestServices.GetRequiredService<IProblemDetailsService>()
+            .WriteAsync(new ProblemDetailsContext { HttpContext = context, ProblemDetails = TimedOut() }).AsTask();
 }
 
 /// <summary>Endpoint metadata: the largest request body this endpoint accepts, instead of the default.</summary>

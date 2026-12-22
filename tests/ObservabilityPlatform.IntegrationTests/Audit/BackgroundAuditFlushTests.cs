@@ -191,7 +191,7 @@ public sealed class BackgroundAuditFlushTests(PostgresServerFixture server)
     private static ServiceProvider Services(string connectionString, Collectors collectors, CapturedLogs? logs = null)
     {
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["ConnectionStrings:Platform"] = connectionString })
+            .AddInMemoryCollection(new Dictionary<string, string?>(StringComparer.Ordinal) { ["ConnectionStrings:Platform"] = connectionString, ["Database:RequireTls"] = "false" })
             .Build();
         var services = new ServiceCollection();
         services.AddLogging(builder =>

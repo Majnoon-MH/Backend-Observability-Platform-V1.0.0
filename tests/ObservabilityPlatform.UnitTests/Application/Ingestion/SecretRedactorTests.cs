@@ -141,6 +141,57 @@ public sealed class SecretRedactorTests
     }
 
     [Fact]
+    public void ASecretInsideALongerOne_NeverEndsTheReplacementEarly()
+    {
+        // Without the longest end, the tail of the outer secret would stay readable.
+        var redactor = Detectors(("outer", "<[^>]*>"), ("inner", "key[0-9]"));
+
+        redactor.Redact("a <key1 hidden-tail> b").ShouldBe(new RedactedText("a [REDACTED:outer] b", 1));
+    }
+
+    [Fact]
+    public void PartlyOverlappingSecrets_AreReplacedTogether()
+    {
+        Detectors(("left", "abcd"), ("right", "cdef")).Redact("x abcdef y").ShouldBe(new RedactedText("x [REDACTED:left] y", 1));
+    }
+
+    [Fact]
+    public void AtTheSameStart_TheLongestMatchNamesTheMarker_ThenTheFirstDetector()
+    {
+        Detectors(("short", "abc"), ("long", "abcdef")).Redact("abcdef").ShouldBe(new RedactedText("[REDACTED:long]", 1));
+        Detectors(("first", "abc"), ("second", "abc")).Redact("abc").ShouldBe(new RedactedText("[REDACTED:first]", 1));
+    }
+
+    [Fact]
+    public void AdjacentSecrets_AreCountedSeparately()
+    {
+        Detectors(("one", "abc"), ("two", "def")).Redact("abcdef").ShouldBe(new RedactedText("[REDACTED:one][REDACTED:two]", 2));
+    }
+
+    [Theory]
+    [InlineData("abcdefghijklmnop7")]
+    [InlineData("abcdefghIjklmnopq")]
+    [InlineData("abcdefgh.ijklmnop")]
+    [InlineData("abcdefgh_ijklmnop")]
+    [InlineData("abcdefgh~ijklmnop")]
+    [InlineData("abcdefgh+ijklmnop")]
+    [InlineData("abcdefgh/ijklmnop")]
+    [InlineData("abcdefghijklmnop=")]
+    [InlineData("abcdefgh-ijklmnop")]
+    public void ABearerToken_IsRecognizedByOneDigit_OneInnerCapital_OrOneSymbol(string token)
+    {
+        Redactor.Redact("BEARER " + token).ShouldBe(new RedactedText("BEARER [REDACTED:bearer]", 1));
+    }
+
+    [Theory]
+    [InlineData("bearer responsibilitieslist")]
+    [InlineData("bearer Responsibilitieslist")]
+    public void AWordAfterBearer_IsNotAToken(string text)
+    {
+        Redactor.Redact(text).ShouldBe(new RedactedText(text, 0));
+    }
+
+    [Fact]
     public void SeveralSecrets_AreEachCounted()
     {
         var result = Redactor.Redact("a@example.com and b@example.com, password=x, AKIAIOSFODNN7EXAMPLE");
@@ -154,6 +205,8 @@ public sealed class SecretRedactorTests
     {
         Redactor.Redact("-----BEGIN PRIVATE KEY").Count.ShouldBe(0);
         Redactor.Redact("-----BEGIN " + new string('X', 70) + " PRIVATE KEY-----\nabc").Count.ShouldBe(0);
+        Redactor.Redact("-----BEGIN " + new string('X', 53) + " PRIVATE KEY-----\nabc").Count.ShouldBe(0);
+        Redactor.Redact("-----BEGIN " + new string('X', 52) + " PRIVATE KEY-----\nabc").Count.ShouldBe(1);
     }
 
     [Fact]
@@ -169,6 +222,7 @@ public sealed class SecretRedactorTests
     [InlineData("***", true)]
     [InlineData("[REDACTED:]", false)]
     [InlineData("[REDACTED:a b]", false)]
+    [InlineData("[REDACTED: a]", false)]
     [InlineData("[REDACTED:x]]", false)]
     [InlineData("[REDACTED:x", false)]
     [InlineData("REDACTED", false)]
@@ -223,6 +277,9 @@ public sealed class SecretRedactorTests
             twice.Count.ShouldBe(0);
         }, runs: 600);
     }
+
+    private static SecretRedactor Detectors(params (string Kind, string Pattern)[] detectors) =>
+        new([.. detectors.Select(detector => SecretDetector.Pattern(detector.Kind, detector.Pattern))]);
 
     /// <summary>Filler words with 0 to 4 secrets of random kinds in between.</summary>
     private sealed record Sample(string Text, IReadOnlyList<string> Secrets)

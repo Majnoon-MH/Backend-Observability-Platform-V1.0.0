@@ -57,6 +57,19 @@ public sealed class ApiKeyUsageTrackerTests
     }
 
     [Fact]
+    public void Restore_OfAnOlderUse_DoesNotReplaceANewerOne()
+    {
+        var tracker = new ApiKeyUsageTracker();
+        tracker.Record(Key, T0);
+        var taken = tracker.TakePending();
+        tracker.Record(Key, T0.AddSeconds(5));
+
+        tracker.Restore(taken);
+
+        tracker.TakePending().ShouldHaveSingleItem().Value.ShouldBe(T0.AddSeconds(5));
+    }
+
+    [Fact]
     public void NullArguments_AreRefused()
     {
         var tracker = new ApiKeyUsageTracker();

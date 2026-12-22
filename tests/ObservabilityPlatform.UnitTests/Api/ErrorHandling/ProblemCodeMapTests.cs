@@ -19,7 +19,8 @@ public sealed class ProblemCodeMapTests
     [InlineData(500, ProblemCodes.InternalError)]
     [InlineData(502, ProblemCodes.InternalError)]
     [InlineData(503, ProblemCodes.ServiceUnavailable)]
-    [InlineData(504, ProblemCodes.InternalError)]
+    [InlineData(504, ProblemCodes.Timeout)]
+    [InlineData(505, ProblemCodes.InternalError)]
     public void ForStatus_ReturnsTheDefaultCode(int status, string expectedCode) =>
         ProblemCodeMap.ForStatus(status).ShouldBe(expectedCode);
 }

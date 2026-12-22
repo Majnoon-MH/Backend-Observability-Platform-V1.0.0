@@ -41,9 +41,22 @@ public sealed class EndpointTests
     [InlineData("/api/users/jane.doe@example.com/roles", "/api/users/{id}/roles")]
     [InlineData("/reset/eyJhbGciOiJIUzI1NiJ9xQ2a", "/reset/{id}")]
     [InlineData("/files/a1b2c3d4e5f6g7h8i9j0k", "/files/{id}")]
+    [InlineData("/api/orders/0ABCDEFGHJKMNPQRSTVWXYZABC", "/api/orders/{id}")]
+    // Tokens may contain any URL-safe separator, and need exactly 25% digits or 30% to 70% capitals.
+    [InlineData("/files/a1b2c3d4-e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4_e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4.e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4~e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4+e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4=e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/a1b2c3d4%e5f6g7h8i9j", "/files/{id}")]
+    [InlineData("/files/abcdefghijklmno12345", "/files/{id}")]
+    [InlineData("/files/ABCDEFghijklmnopqrst1", "/files/{id}")]
+    [InlineData("/files/ABCDEFGHIJKLMNopqrst1", "/files/{id}")]
     // Existing placeholders stay as they are; other literals are lowercased.
     [InlineData("/api/Orders/{orderId}/Lines/:lineNo", "/api/orders/{orderId}/lines/:lineNo")]
     [InlineData("/api/{*slug}", "/api/{*slug}")]
+    [InlineData("/api/{*Slug}/{_Tenant}/:line_No", "/api/{*Slug}/{_Tenant}/:line_No")]
     // Not identifiers: short hex, version segments, readable words.
     [InlineData("/api/v1/cafe", "/api/v1/cafe")]
     [InlineData("/api/reports/summary-by-month", "/api/reports/summary-by-month")]
@@ -51,15 +64,24 @@ public sealed class EndpointTests
     // Long segments with a few digits are tokens only with a random-looking mix of cases, not few or nearly all capitals.
     [InlineData("/docs/GettingStartedWithTheApiVersion2", "/docs/gettingstartedwiththeapiversion2")]
     [InlineData("/api/codes/ABCDEFGHIJKLMNOPQRST1", "/api/codes/abcdefghijklmnopqrst1")]
+    // Not tokens: another separator, no digits, no letters. Not a ULID: over the largest timestamp, or a letter it never has.
+    [InlineData("/files/A1b2c3d4:e5f6g7h8i9j0", "/files/a1b2c3d4:e5f6g7h8i9j0")]
+    [InlineData("/docs/AbCdEfGhIjKlMnOpQrStUv", "/docs/abcdefghijklmnopqrstuv")]
+    [InlineData("/periods/2026010100-2026013123", "/periods/2026010100-2026013123")]
+    [InlineData("/api/codes/8ABCDEFGHJKMNPQRSTVWXYZABC", "/api/codes/8abcdefghjkmnpqrstvwxyzabc")]
+    [InlineData("/api/codes/0ABCDEFGHJKMNPQRSTVWXYZABI", "/api/codes/0abcdefghjkmnpqrstvwxyzabi")]
     // Not placeholders, so lowercased like any literal: an unclosed or empty brace, a digit after the brace, a bare colon.
     [InlineData("/api/{Abc/{1}/{}/:/X", "/api/{abc/{1}/{}/:/x")]
+    [InlineData("/api/{1X}/ABx}/:line-No", "/api/{1x}/abx}/:line-no")]
     // Operation names: kept, whitespace collapsed; URL-like names lose their query and fragment.
     [InlineData("Delete expired sessions", "Delete expired sessions")]
     [InlineData("SendInvoices   job", "SendInvoices job")]
     [InlineData("GET", "GET")]
     [InlineData("GET orders", "GET orders")]
+    [InlineData("step2 /Data/7", "step2 /Data/7")]
     [InlineData("amqp://orders-queue?password=secret", "amqp://orders-queue")]
     [InlineData("kafka://topic/orders #fragment", "kafka://topic/orders")]
+    [InlineData("://orders-queue?password=secret", "://orders-queue")]
     [InlineData("GET ftp://files.example.com/x?y=1", "GET ftp://files.example.com/x")]
     [InlineData("averyveryverylongwordthatisnotamethod /path/1", "averyveryverylongwordthatisnotamethod /path/1")]
     public void Create_Normalizes(string raw, string expected)
@@ -87,8 +109,20 @@ public sealed class EndpointTests
     }
 
     [Fact]
-    public void Create_InputTooLong_Fails() =>
+    public void Create_InputTooLong_Fails()
+    {
         Endpoint.Create("/" + new string('a', Endpoint.MaxInputLength)).Error!.Message.ShouldContain("2048");
+        Endpoint.Create("/a?" + new string('a', Endpoint.MaxInputLength - 3)).Value.Value.ShouldBe("/a");
+    }
+
+    [Fact]
+    public void Create_AMethodHasAtMost20Letters()
+    {
+        var longest = new string('m', Endpoint.MaxMethodLength);
+
+        Endpoint.Create(longest + " /Path/1").Value.Value.ShouldBe(longest.ToUpperInvariant() + " /path/{id}");
+        Endpoint.Create(longest + "m /Path/1").Value.Value.ShouldBe(longest + "m /Path/1");
+    }
 
     [Fact]
     public void Create_NormalizedValueTooLong_Fails() =>

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -23,6 +24,9 @@ public sealed class FunctionalApiFactory(string connectionString, IReadOnlyDicti
     public const string SourceIdentityPath = "/_test/source-identity";
     public const string UndeclaredPolicyPath = "/_test/undeclared-policy";
 
+    /// <summary>The in-memory server has no connections: this request header says which address one comes from.</summary>
+    public const string RemoteAddressHeader = "X-Test-Remote-Address";
+
     /// <summary>Put into every failure; it must never reach a response.</summary>
     public const string SecretInException = "canary-7f3a Password=hunter2";
 
@@ -39,6 +43,15 @@ public sealed class FunctionalApiFactory(string connectionString, IReadOnlyDicti
         // routing and authorization, with the application's policies.
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            app.Use((context, continuation) =>
+            {
+                if (IPAddress.TryParse(context.Request.Headers[RemoteAddressHeader], out var address))
+                {
+                    context.Connection.RemoteIpAddress = address;
+                }
+
+                return continuation(context);
+            });
             next(app);
             app.Map(ThrowPath, branch => branch.Run(_ => throw new InvalidOperationException(SecretInException)));
             app.Map(BadRequestPath, branch => branch.Run(_ => throw new BadHttpRequestException(SecretInException, StatusCodes.Status400BadRequest)));

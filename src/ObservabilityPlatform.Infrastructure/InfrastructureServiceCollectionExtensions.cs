@@ -41,10 +41,8 @@ public static class InfrastructureServiceCollectionExtensions
                 options.ConnectionString = configuration.GetConnectionString(DatabaseOptions.ConnectionStringName) ?? string.Empty;
                 options.MigrationsConnectionString = configuration.GetConnectionString(DatabaseOptions.MigrationsConnectionStringName);
             })
-            .Validate(
-                options => !string.IsNullOrWhiteSpace(options.ConnectionString),
-                $"ConnectionStrings:{DatabaseOptions.ConnectionStringName} is required.")
             .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<DatabaseOptions>, DatabaseOptionsValidator>();
 
         services.AddDbContext<PlatformDbContext>((provider, builder) =>
             PlatformDbContextFactory.Configure(builder, provider.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString));

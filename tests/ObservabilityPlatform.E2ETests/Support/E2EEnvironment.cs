@@ -88,6 +88,7 @@ public sealed class E2EEnvironment : IAsyncLifetime
             .WithEnvironment("ConnectionStrings__Platform", Format(DatabaseConnection, "observability_app", ApplicationPassword))
             .WithEnvironment("ConnectionStrings__PlatformMigrations", Format(DatabaseConnection, "observability", OwnerPassword))
             .WithEnvironment("Database__ApplyMigrationsOnStartup", "true")
+            .WithEnvironment("Database__RequireTls", "false")
             .WithEnvironment("Authentication__Authority", $"{KeycloakInternalAddress}/realms/{KeycloakTokens.Realm}")
             .WithEnvironment("Authentication__RequireHttpsMetadata", "false")
             .WithEnvironment(BootstrapSettings())

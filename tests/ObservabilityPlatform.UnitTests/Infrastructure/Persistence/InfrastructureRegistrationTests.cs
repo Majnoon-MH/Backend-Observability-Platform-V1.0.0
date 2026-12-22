@@ -10,7 +10,7 @@ namespace ObservabilityPlatform.UnitTests.Infrastructure.Persistence;
 
 public sealed class InfrastructureRegistrationTests
 {
-    private const string ConnectionString = "Host=db.example;Database=observability;Username=app";
+    private const string ConnectionString = "Host=db.example;Database=observability;Username=app;SSL Mode=VerifyFull";
 
     [Fact]
     public void AddPlatformInfrastructure_BindsTheConnectionStringAndMigrationFlag()
@@ -30,7 +30,7 @@ public sealed class InfrastructureRegistrationTests
     [Fact]
     public void AddPlatformInfrastructure_BindsTheOwnerConnectionForMigrations()
     {
-        const string owner = "Host=db.example;Database=observability;Username=owner";
+        const string owner = "Host=db.example;Database=observability;Username=owner;SSL Mode=Require";
         using var provider = BuildProvider(new()
         {
             ["ConnectionStrings:Platform"] = ConnectionString,
@@ -65,6 +65,20 @@ public sealed class InfrastructureRegistrationTests
     }
 
     [Fact]
+    public void AddPlatformInfrastructure_AnUnencryptedConnection_FailsValidation_UnlessItIsAllowed()
+    {
+        const string plain = "Host=db.example;Username=app;Password=canary-9d2e";
+        using var refused = BuildProvider(new() { ["ConnectionStrings:Platform"] = plain });
+        using var allowed = BuildProvider(new() { ["ConnectionStrings:Platform"] = plain, ["Database:RequireTls"] = "false" });
+
+        var exception = Should.Throw<OptionsValidationException>(() => refused.GetRequiredService<IOptions<DatabaseOptions>>().Value);
+
+        exception.Message.ShouldContain("ConnectionStrings:Platform must ask for an encrypted connection");
+        exception.Message.ShouldNotContain("canary-9d2e");
+        allowed.GetRequiredService<IOptions<DatabaseOptions>>().Value.ConnectionString.ShouldBe(plain);
+    }
+
+    [Fact]
     public void AddPlatformInfrastructure_ContextUsesTheConfiguredConnectionString()
     {
         using var provider = BuildProvider(new() { ["ConnectionStrings:Platform"] = ConnectionString });
@@ -92,7 +106,7 @@ public sealed class InfrastructureRegistrationTests
     public async Task ApplyDatabaseMigrationsIfEnabledAsync_Disabled_SkipsWithoutTouchingTheDatabase()
     {
         // The host does not exist: any connection attempt would fail.
-        using var provider = BuildProvider(new() { ["ConnectionStrings:Platform"] = "Host=does-not-exist.invalid" });
+        using var provider = BuildProvider(new() { ["ConnectionStrings:Platform"] = "Host=does-not-exist.invalid;SSL Mode=Require" });
 
         var applied = await provider.ApplyDatabaseMigrationsIfEnabledAsync(TestContext.Current.CancellationToken);
 

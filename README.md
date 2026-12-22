@@ -2,7 +2,7 @@
 
 A self-hosted service that collects operational events from backend applications, turns repeated failures into trackable incidents, and gives teams a clear place to investigate and review them, with security and privacy built in.
 
-> **Status: Step 1 (engineering baseline).** The solution builds, runs in Docker Compose and has all five test tiers with coverage gates; no business feature is implemented yet. See [docs/ROADMAP.md](docs/ROADMAP.md) for exact progress. Planned features are not completed features.
+> **Status: every MVP feature works and is tested; release readiness (Step 10) is in progress.** Applications report events, repeated failures become incidents that people review, and there are search, summary metrics, user administration, an audit log and a security view. The web front-end is a separate project. Exact progress: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Tech at a glance
 

@@ -12,7 +12,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             static state =>
             {
                 var (httpContext, documentation) = ((HttpContext, bool))state;
-                SecurityHeaders.Apply(httpContext.Response.Headers, documentation);
+                SecurityHeaders.Apply(httpContext.Response.Headers, documentation, SecurityHeaders.ShouldRequireHttps(httpContext.Request));
                 return Task.CompletedTask;
             },
             (context, isDocumentation));

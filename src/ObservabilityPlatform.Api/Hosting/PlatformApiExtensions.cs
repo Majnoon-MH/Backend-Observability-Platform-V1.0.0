@@ -18,6 +18,8 @@ public static class PlatformApiExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         builder.Logging.AddPlatformLogging(builder.Environment);
+        builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+        builder.Services.AddPlatformReverseProxy(builder.Configuration);
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.ConfigureHttpJsonOptions(options => JsonConventions.Apply(options.SerializerOptions));
         builder.Services.AddPlatformErrorHandling();
@@ -36,6 +38,9 @@ public static class PlatformApiExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        // First of all, who and how is the client really? Every later step (logs, audit, HSTS) uses this answer.
+        app.UsePlatformReverseProxy();
+
         // Outermost first: every response (including errors) gets a correlation ID and security headers.
         app.UseMiddleware<CorrelationIdMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>();
@@ -45,6 +50,7 @@ public static class PlatformApiExtensions
 
         // Oversized bodies are refused before authentication; rate limits apply to authenticated callers only.
         app.UseMiddleware<RequestBodyLimitMiddleware>();
+        app.UseRequestTimeouts();
         app.UsePlatformSecurity();
         app.UseRateLimiter();
 

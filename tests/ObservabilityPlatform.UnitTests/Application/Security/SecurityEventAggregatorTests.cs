@@ -108,6 +108,20 @@ public sealed class SecurityEventAggregatorTests
     }
 
     [Fact]
+    public void AfterTheGroupsAreTaken_TheMinuteHasRoomForNewCallers()
+    {
+        for (var index = 0; index < SecurityEventAggregator.MaxGroupsPerMinute; index++)
+        {
+            _aggregator.Record(Event(keyId: $"key{index}"));
+        }
+
+        _aggregator.TakeCompleted(includeCurrentMinute: true);
+        _aggregator.Record(Event(keyId: "late"));
+
+        _aggregator.TakeCompleted(includeCurrentMinute: true).ShouldHaveSingleItem().Draft.Actor.Id.ShouldBe("late");
+    }
+
+    [Fact]
     public void Restore_AddsCountsBack_KeepingTheEarliestOccurrence()
     {
         _aggregator.Record(Event(correlationId: "c1"));

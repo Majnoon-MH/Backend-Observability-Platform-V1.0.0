@@ -16,6 +16,7 @@ internal static class ProblemCodeMap
         StatusCodes.Status415UnsupportedMediaType => ProblemCodes.UnsupportedMediaType,
         StatusCodes.Status429TooManyRequests => ProblemCodes.RateLimited,
         StatusCodes.Status503ServiceUnavailable => ProblemCodes.ServiceUnavailable,
+        StatusCodes.Status504GatewayTimeout => ProblemCodes.Timeout,
         >= StatusCodes.Status500InternalServerError => ProblemCodes.InternalError,
         _ => ProblemCodes.BadRequest,
     };

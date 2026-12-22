@@ -29,7 +29,7 @@ public sealed class ConfigurePlatformCorsTests
         policy.Origins.ShouldBe(["http://localhost:5173"]);
         policy.AllowAnyOrigin.ShouldBeFalse();
         policy.SupportsCredentials.ShouldBeFalse();
-        policy.Methods.ShouldBe(["GET", "POST", "PUT", "PATCH", "DELETE"], ignoreOrder: true);
+        policy.Methods.ShouldBe(["GET", "POST", "PUT"], ignoreOrder: true);
         policy.Headers.ShouldBe(["Authorization", "Content-Type", "X-Correlation-ID"], ignoreOrder: true);
         policy.ExposedHeaders.ShouldBe(["X-Correlation-ID", "Retry-After"], ignoreOrder: true);
         policy.PreflightMaxAge.ShouldBe(TimeSpan.FromMinutes(10));

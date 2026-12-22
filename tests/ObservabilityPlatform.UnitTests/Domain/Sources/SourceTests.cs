@@ -197,6 +197,8 @@ public sealed class SourceTests
         var error = TestData.Source().AddKey(TestData.NewId(), "k1", TestData.SecretHash(), new string('l', 101), TestData.Now, Admin, TestData.Now).Error!;
 
         error.Flatten().Select(detail => detail.Target).ShouldBe(["label", "expiresAt"]);
+        TestData.Source().AddKey(TestData.NewId(), "k1", TestData.SecretHash(), new string('l', SourceApiKey.LabelMaxLength), null, Admin, TestData.Now)
+            .Value.Label!.Length.ShouldBe(100);
     }
 
     [Fact]

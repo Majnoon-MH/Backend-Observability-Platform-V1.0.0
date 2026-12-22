@@ -163,6 +163,7 @@ public sealed class IncidentTests
         var error = incident.ChangeStatus(IncidentStatus.Reviewed, 2, Reviewer, null, TestData.NewId(), TestData.Now).Error!;
 
         error.Code.ShouldBe(DomainErrorCodes.ConcurrencyConflict);
+        error.Message.ShouldBe("Someone else changed this incident's status. Reload it and try again.");
         incident.Status.ShouldBe(IncidentStatus.New);
         incident.StatusVersion.ShouldBe(1);
     }
@@ -192,6 +193,7 @@ public sealed class IncidentTests
 
         error.Code.ShouldBe(DomainErrorCodes.InvalidStatusTransition);
         error.Target.ShouldBe("status");
+        error.Message.ShouldBe(to == IncidentStatus.New ? "The incident is already New." : $"An incident can't move from New to {to}.");
         incident.Status.ShouldBe(IncidentStatus.New);
     }
 
@@ -204,6 +206,7 @@ public sealed class IncidentTests
 
         error.Code.ShouldBe(DomainErrorCodes.ValidationFailed);
         error.Target.ShouldBe("note");
+        error.Message.ShouldBe("The note must not be longer than 1000 characters.");
         incident.StatusVersion.ShouldBe(1);
         incident.ChangeStatus(IncidentStatus.Reviewed, 1, Reviewer, new string('n', 1_000), TestData.NewId(), TestData.Now)
             .IsSuccess.ShouldBeTrue();
