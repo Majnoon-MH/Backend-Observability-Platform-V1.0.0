@@ -31,7 +31,6 @@ public sealed class IngestEventsHandler(EventPayloadReader reader, IEventStore s
         var events = submitted.Value;
         var receivedAt = timeProvider.GetUtcNow();
         var outcomes = new EventReadResult[events.GetArrayLength()];
-        var repeated = new bool[outcomes.Length];
         var firstById = new HashSet<string>(StringComparer.Ordinal);
         var candidates = new List<Event>(outcomes.Length);
         var index = 0;
@@ -41,14 +40,11 @@ public sealed class IngestEventsHandler(EventPayloadReader reader, IEventStore s
             outcomes[index] = outcome;
             if (outcome.ValidEvent is { } valid)
             {
-                // The first valid copy of an event ID is the one stored; later copies are duplicates.
+                // The first valid copy of an event ID is the one stored. Every copy has its own ID, so later copies are
+                // never among the stored ones and are answered as duplicates.
                 if (firstById.Add(valid.ClientEventId.Value))
                 {
                     candidates.Add(valid);
-                }
-                else
-                {
-                    repeated[index] = true;
                 }
             }
 
@@ -56,7 +52,7 @@ public sealed class IngestEventsHandler(EventPayloadReader reader, IEventStore s
         }
 
         var stored = candidates.Count == 0 ? NothingStored : await store.StoreNewAsync(candidates, cancellationToken);
-        return Result.Success(Respond(outcomes, repeated, stored));
+        return Result.Success(Respond(outcomes, stored));
     }
 
     /// <summary>The <c>events</c> array, or why the submission as a whole can't be read.</summary>
@@ -95,7 +91,7 @@ public sealed class IngestEventsHandler(EventPayloadReader reader, IEventStore s
     private static Result<JsonElement> Invalid(string message) =>
         Result.Failure<JsonElement>(DomainError.Validation(message, EventsField));
 
-    private static IngestEventsResponse Respond(EventReadResult[] outcomes, bool[] repeated, IReadOnlySet<Guid> stored)
+    private static IngestEventsResponse Respond(EventReadResult[] outcomes, IReadOnlySet<Guid> stored)
     {
         var results = new IngestEventResult[outcomes.Length];
         int accepted = 0, duplicates = 0, rejected = 0;
@@ -107,7 +103,7 @@ public sealed class IngestEventsHandler(EventPayloadReader reader, IEventStore s
                 rejected++;
                 results[index] = new IngestEventResult(index, outcome.EventId, IngestEventStatus.Rejected, Errors: outcome.Errors);
             }
-            else if (!repeated[index] && stored.Contains(outcome.ValidEvent.Id))
+            else if (stored.Contains(outcome.ValidEvent.Id))
             {
                 accepted++;
                 results[index] = new IngestEventResult(

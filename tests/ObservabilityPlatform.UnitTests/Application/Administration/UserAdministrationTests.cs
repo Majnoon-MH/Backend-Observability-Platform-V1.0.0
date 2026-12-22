@@ -4,6 +4,7 @@ using ObservabilityPlatform.Application.Audit;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Contracts.Administration;
 using ObservabilityPlatform.Contracts.Audit;
+using ObservabilityPlatform.Contracts.Common;
 using ObservabilityPlatform.Domain.Audit;
 using ObservabilityPlatform.Domain.Common;
 using ObservabilityPlatform.Domain.Identity;
@@ -206,6 +207,19 @@ public sealed class UserChangeHandlerTests
     }
 
     [Fact]
+    public async Task SeveralSources_AreAuditedInOneFixedOrder()
+    {
+        var target = Stored([Role.Operator]);
+        Guid[] ordered = [.. new[] { _knownSource, TestData.NewId(), TestData.NewId() }.Order()];
+        var handler = new SetUserSourceAccessHandler(_users, _queries, _unitOfWork, _audit, new FakeSourceDirectory(ordered));
+
+        await handler.HandleAsync(Actor(Role.Administrator), target.Id, new SetUserSourceAccessRequest(false, [ordered[2], ordered[0], ordered[1]]), Cancel);
+
+        _audit.Drafts.ShouldHaveSingleItem().After.ShouldBe(
+            $$"""{"allSources":false,"sourceIds":["{{ordered[0]}}","{{ordered[1]}}","{{ordered[2]}}"]}""");
+    }
+
+    [Fact]
     public async Task EveryoneAndAListAtOnce_IsRefusedByTheDomain()
     {
         var target = Stored([Role.Operator]);
@@ -259,6 +273,7 @@ public sealed class UserChangeHandlerTests
         var invalid = await new ListUsersHandler(_queries).HandleAsync(
             new SearchUsersRequest { Query = new string('q', 201), Status = "Gone", Role = "Owner", Page = 0 }, Cancel);
         invalid.Error!.Flatten().Select(error => error.Target).ShouldBe(["query", "status", "role", "page"]);
+        UserSearchCriteria.Parse(new SearchUsersRequest { Query = new string('q', UserSearchCriteria.QueryMaxLength) }).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]
@@ -343,6 +358,7 @@ public sealed class AuditCriteriaTests
         }, TestData.Now).Error!.Flatten();
 
         errors.Select(error => error.Target).ShouldBe(["from", "category", "action", "actorId", "targetType", "pageSize"]);
+        AuditSearchCriteria.Parse(new SearchAuditRequest { ActorId = new string('a', AuditEntry.TargetIdMaxLength) }, TestData.Now).IsSuccess.ShouldBeTrue();
         AuditSearchCriteria.Parse(new SearchAuditRequest { TargetType = "invoice" }, TestData.Now).Error!.Message
             .ShouldBe("targetType must be one of incident, source, source_key, user, endpoint.");
         Should.Throw<ArgumentNullException>(() => AuditSearchCriteria.Parse(null!, TestData.Now));
@@ -361,5 +377,47 @@ public sealed class AuditCriteriaTests
             [AuditActions.AuthenticationFailed, AuditActions.AccessDenied, AuditActions.MfaRequired, AuditActions.RateLimited]);
         Should.Throw<ArgumentNullException>(() => SecurityActivityCriteria.Parse(null!, TestData.Now));
         Should.Throw<ArgumentNullException>(() => AuditQueryValues.ReadPeriod(null!, null, null, TestData.Now));
+    }
+
+    [Fact]
+    public async Task TheHandlers_SearchOnlyWithCheckedCriteria()
+    {
+        var queries = new FakeAuditQueries();
+        var time = new FakeTimeProvider(TestData.Now);
+        var search = new SearchAuditHandler(queries, time);
+        var activity = new SecurityActivityHandler(queries, time);
+        var cancel = TestContext.Current.CancellationToken;
+
+        (await search.HandleAsync(new SearchAuditRequest { PageSize = 0 }, cancel)).Error!.Target.ShouldBe("pageSize");
+        (await activity.HandleAsync(new SecurityActivityRequest { PageSize = 0 }, cancel)).Error!.Target.ShouldBe("pageSize");
+        (queries.Searches.Count, queries.Activities.Count).ShouldBe((0, 0));
+
+        (await search.HandleAsync(new SearchAuditRequest { Page = 2 }, cancel)).Value.Page.ShouldBe(2);
+        (await activity.HandleAsync(new SecurityActivityRequest { Page = 3 }, cancel)).Value.Page.ShouldBe(3);
+        queries.Searches.ShouldHaveSingleItem().Period.To.ShouldBe(TestData.Now);
+        queries.Activities.ShouldHaveSingleItem().Period.To.ShouldBe(TestData.Now);
+    }
+
+    /// <summary>Remembers the checked criteria and answers with an empty page.</summary>
+    private sealed class FakeAuditQueries : IAuditQueries
+    {
+        public List<AuditSearchCriteria> Searches { get; } = [];
+
+        public List<SecurityActivityCriteria> Activities { get; } = [];
+
+        public Task<AuditSearchResponse> SearchAsync(AuditSearchCriteria criteria, CancellationToken cancellationToken)
+        {
+            Searches.Add(criteria);
+            return Task.FromResult(new AuditSearchResponse(
+                new Period(criteria.Period.From, criteria.Period.To), [], criteria.Page.Page, criteria.Page.PageSize, 0, 0, TotalCountCapped: false));
+        }
+
+        public Task<SecurityActivityResponse> SecurityActivityAsync(SecurityActivityCriteria criteria, CancellationToken cancellationToken)
+        {
+            Activities.Add(criteria);
+            return Task.FromResult(new SecurityActivityResponse(
+                new Period(criteria.Period.From, criteria.Period.To), new Dictionary<string, long>(StringComparer.Ordinal), [], [], [],
+                criteria.Page.Page, criteria.Page.PageSize, 0, 0, TotalCountCapped: false));
+        }
     }
 }

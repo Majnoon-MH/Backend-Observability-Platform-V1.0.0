@@ -113,6 +113,7 @@ Coverage shows that code ran; mutation testing shows that a test would notice if
 - It runs weekly in CI and before a checkpoint that changes these projects; the score goes into the checkpoint block.
 - It rewrites build output while it runs, so don't build in the same working copy meanwhile. A second one helps: `git worktree add --detach <folder>`.
 - Look at survivors in rules and limits first. Some can't be caught because the change makes no difference (`>=` instead of `>` where both sides are equal anyway), and most others are message texts.
+- **False survivors:** changes inside static initializers (the detector patterns in `SecretDetectors`, the lists in `AuditQueryValues`) are reported as survivors even when a test covers them. They run once per process, before Stryker switches the change on. Check such a survivor by making the change by hand and running the test, not by adding another test.
 
 ## 4. Authentication in tests
 
