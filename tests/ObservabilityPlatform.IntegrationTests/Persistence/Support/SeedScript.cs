@@ -21,6 +21,8 @@ internal static class SeedScript
     {
         await using var connection = new NpgsqlConnection(ownerConnectionString);
         await connection.OpenAsync(cancellationToken);
+        // Testcontainers turns this off. VACUUM then can't mark the new pages as visible, and index-only scans look expensive (IS-051).
+        await ExecuteAsync(connection, "SET synchronous_commit = on", cancellationToken);
         await ExecuteAsync(connection, string.Create(CultureInfo.InvariantCulture, $"SET seed.events = '{events}'"), cancellationToken);
         await ExecuteAsync(connection, string.Create(CultureInfo.InvariantCulture, $"SET seed.days = '{days}'"), cancellationToken);
         await ExecuteAsync(connection, await File.ReadAllTextAsync(FilePath, cancellationToken), cancellationToken);
