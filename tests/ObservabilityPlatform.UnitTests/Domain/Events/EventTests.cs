@@ -215,6 +215,13 @@ public sealed class EventTests
     public void IsValidAttributeKey_FollowsTheRule(string? key, bool expected) =>
         Event.IsValidAttributeKey(key).ShouldBe(expected);
 
+    [Fact]
+    public void AnAttributeKey_HoldsAtMost64Characters()
+    {
+        Event.IsValidAttributeKey(new string('k', 64)).ShouldBeTrue();
+        Event.IsValidAttributeKey(new string('k', 65)).ShouldBeFalse();
+    }
+
     private static DomainError CreateError(EventDraft draft) =>
         Event.Create(TestData.NewId(), SourceId, TestData.Now, draft).Error!;
 }

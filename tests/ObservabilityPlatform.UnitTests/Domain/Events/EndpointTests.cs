@@ -78,6 +78,7 @@ public sealed class EndpointTests
     [InlineData("SendInvoices   job", "SendInvoices job")]
     [InlineData("GET", "GET")]
     [InlineData("GET orders", "GET orders")]
+    [InlineData("step2 /Data/7", "step2 /Data/7")]
     [InlineData("amqp://orders-queue?password=secret", "amqp://orders-queue")]
     [InlineData("kafka://topic/orders #fragment", "kafka://topic/orders")]
     [InlineData("://orders-queue?password=secret", "://orders-queue")]
