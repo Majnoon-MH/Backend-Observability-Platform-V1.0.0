@@ -2,7 +2,7 @@ namespace ObservabilityPlatform.E2ETests.Support;
 
 /// <summary>
 /// A user of the dev realm (properties/docker/keycloak). Its subject is the fixed Keycloak user ID that the API's
-/// bootstrap settings give roles to; platform admins also have a TOTP secret, because the realm requires a second
+/// bootstrap settings give roles to (except the newcomer); platform admins also have a TOTP secret, because the realm requires a second
 /// factor from the <c>platform-admins</c> group.
 /// </summary>
 public sealed class DevUser
@@ -29,7 +29,10 @@ public sealed class DevUser
     public static DevUser AdministratorWithoutOtp { get; } =
         new("e2e-admin-nootp", "Dev-AdminNoOtp-2026!", "6a0e7f2c-0005-4c6b-9d1e-000000000005");
 
-    public static IReadOnlyList<DevUser> All { get; } = [Operator, Auditor, Administrator, SuperAdministrator, AdministratorWithoutOtp];
+    /// <summary>Has no bootstrap roles: the platform knows them after their first sign-in, and an administrator gives them access.</summary>
+    public static DevUser Newcomer { get; } = new("e2e-newcomer", "Dev-Newcomer-2026!", "6a0e7f2c-0006-4c6b-9d1e-000000000006");
+
+    public static IReadOnlyList<DevUser> All { get; } = [Operator, Auditor, Administrator, SuperAdministrator, AdministratorWithoutOtp, Newcomer];
 
     public string Username { get; }
 

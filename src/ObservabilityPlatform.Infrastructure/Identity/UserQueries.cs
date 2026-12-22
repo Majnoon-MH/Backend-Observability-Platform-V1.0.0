@@ -11,9 +11,12 @@ using DomainUserStatus = ObservabilityPlatform.Domain.Identity.UserStatus;
 
 namespace ObservabilityPlatform.Infrastructure.Identity;
 
-/// <summary>People for administrators (D-060): ordered by display name ignoring case (upper-cased), then ID; roles and grants load with each person.</summary>
+/// <summary>People for administrators (D-060): ordered by display name as people sort names, then ID; roles and grants load with each person.</summary>
 internal sealed class UserQueries(PlatformDbContext dbContext) : IUserQueries
 {
+    /// <summary>PostgreSQL's language-neutral ICU collation: case and accents only break ties, whatever collation the database was created with.</summary>
+    private const string NameCollation = "und-x-icu";
+
     public async Task<PagedResponse<UserListItem>> ListAsync(UserSearchCriteria criteria, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(criteria);
@@ -38,7 +41,7 @@ internal sealed class UserQueries(PlatformDbContext dbContext) : IUserQueries
         var totalCount = await users.LongCountAsync(cancellationToken);
         var page = criteria.Page;
         var rows = await users
-            .OrderBy(user => user.DisplayName.ToUpperInvariant())
+            .OrderBy(user => EF.Functions.Collate(user.DisplayName, NameCollation))
             .ThenBy(user => user.Id)
             .Skip(page.Skip)
             .Take(page.PageSize)

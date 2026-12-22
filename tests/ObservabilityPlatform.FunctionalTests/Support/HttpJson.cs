@@ -22,6 +22,9 @@ public static class HttpJson
     public static Task<HttpResponseMessage> PostJsonAsync<T>(this HttpClient client, string path, T body) =>
         client.PostAsJsonAsync(path, body, Options, TestContext.Current.CancellationToken);
 
+    public static Task<HttpResponseMessage> PutJsonAsync<T>(this HttpClient client, string path, T body) =>
+        client.PutAsJsonAsync(path, body, Options, TestContext.Current.CancellationToken);
+
     public static Task<HttpResponseMessage> PostEmptyAsync(this HttpClient client, string path) =>
         client.PostAsync(path, content: null, TestContext.Current.CancellationToken);
 }

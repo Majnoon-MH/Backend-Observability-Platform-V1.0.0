@@ -148,6 +148,23 @@ public sealed class StartupTests(PostgresServerFixture server)
         summary.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString())
             .ShouldBe(["from", "to", "sourceId", "refresh"]);
 
+        var users = Operation(openApi, "/api/v1/admin/users", "get");
+        users.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.UsersRead);
+        users.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString())
+            .ShouldBe(["query", "status", "role", "page", "pageSize"]);
+        var roles = Operation(openApi, "/api/v1/admin/users/{id}/roles", "put");
+        roles.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.UsersManage);
+        roles.GetProperty("x-requires-mfa").GetBoolean().ShouldBeTrue();
+        roles.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldContain("409");
+
+        var audit = Operation(openApi, "/api/v1/audit", "get");
+        audit.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.AuditRead);
+        audit.GetProperty("parameters").EnumerateArray().Select(parameter => parameter.GetProperty("name").GetString())
+            .ShouldBe(["from", "to", "category", "action", "actorId", "targetType", "targetId", "page", "pageSize"]);
+        var activity = Operation(openApi, "/api/v1/security/activity", "get");
+        activity.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.SecurityEventsRead);
+        activity.GetProperty("x-requires-mfa").GetBoolean().ShouldBeFalse();
+
         var me = Operation(openApi, "/api/v1/me", "get");
         SchemesOf(me).ShouldBe(["Bearer"]);
         me.TryGetProperty("x-required-permission", out _).ShouldBeFalse();

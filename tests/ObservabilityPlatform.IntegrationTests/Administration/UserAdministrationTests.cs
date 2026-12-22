@@ -35,7 +35,7 @@ public sealed class UserAdministrationTests(PostgresServerFixture server)
         (await NamesAsync(database, new SearchUsersRequest { Query = "_ops" })).ShouldBe(["bob_ops"]);
         (await NamesAsync(database, new SearchUsersRequest { Query = "100%" })).ShouldBe(["Carol 100%"]);
         (await NamesAsync(database, new SearchUsersRequest { Status = "Disabled" })).ShouldBe(["Carol 100%"]);
-        (await NamesAsync(database, new SearchUsersRequest { Role = "Operator" })).ShouldBe(["bob_ops", "bobXops"]);
+        (await NamesAsync(database, new SearchUsersRequest { Role = "Operator" })).ShouldBe(["Alice Admin", "bob_ops", "bobXops"]);
         var page = await ListAsync(database, new SearchUsersRequest { PageSize = 2, Page = 3 });
         (page.Items.ShouldHaveSingleItem().DisplayName, page.TotalCount, page.TotalPages).ShouldBe(("dave", 5, 3));
     }
