@@ -73,6 +73,8 @@ services:
       ConnectionStrings__Platform: Host=postgres;Port=5432;Database=observability;Username=observability_app;Password=${PLATFORM_APP_DB_PASSWORD}
       ConnectionStrings__PlatformMigrations: Host=postgres;Port=5432;Database=observability;Username=observability;Password=${PLATFORM_DB_PASSWORD}
       Database__ApplyMigrationsOnStartup: "true"
+      # PostgreSQL is reachable only on this Compose network, so its traffic never leaves this machine (D-063).
+      Database__RequireTls: "false"
       # People's tokens: the issuer is the browser-facing Keycloak address, but the API reads the signing keys over
       # the Compose network. Plain HTTP is for this local stack only (docs/OPERATIONS.md, "Authentication").
       Authentication__Authority: http://localhost:${KEYCLOAK_PORT:-8081}/realms/observability

@@ -12,7 +12,7 @@ public sealed class AuditTests
     [Fact]
     public void Actions_AreUnique_AndEachHasACategory()
     {
-        AuditActions.All.Count.ShouldBe(17);
+        AuditActions.All.Count.ShouldBe(18);
         AuditActions.All.ShouldBeUnique();
         AuditActions.All.ShouldAllBe(action => AuditActions.IsKnown(action));
     }
@@ -169,5 +169,6 @@ public sealed class AuditTests
         Should.Throw<ArgumentException>(() => AuditEntry.Record(TestData.NewId(), TestData.Now, valid with { Outcome = (AuditOutcome)7 }));
         Should.Throw<ArgumentOutOfRangeException>(() => AuditEntry.Record(TestData.NewId(), TestData.Now, valid with { OccurrenceCount = 0 }));
         Should.Throw<ArgumentException>(() => AuditEntry.Record(TestData.NewId(), TestData.Now, valid with { TargetType = new string('t', 65) }));
+        AuditEntry.Record(TestData.NewId(), TestData.Now, valid with { TargetType = new string('t', 64) }).TargetType!.Length.ShouldBe(64);
     }
 }

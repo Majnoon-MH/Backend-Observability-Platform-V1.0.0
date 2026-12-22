@@ -126,6 +126,7 @@ public sealed class DatabaseStartupTests(PostgresServerFixture server)
                 ["ConnectionStrings:Platform"] = connectionString,
                 ["ConnectionStrings:PlatformMigrations"] = migrationsConnectionString,
                 ["Database:ApplyMigrationsOnStartup"] = applyMigrations ? "true" : "false",
+                ["Database:RequireTls"] = "false",
             })
             .Build();
 

@@ -22,6 +22,7 @@ public sealed class SignatureNormalizationTests
     [InlineData("Foo|Bar", "FooBar")]
     [InlineData(".Foo.", "Foo")]
     [InlineData("Foo]Bar", "FooBar")]
+    [InlineData("Foo[[Bar],Baz]Qux", "FooQux")]
     [InlineData("`1", "")]
     [InlineData("java.lang.IllegalStateException", "java.lang.IllegalStateException")]
     public void ExceptionType_Normalize(string type, string expected) =>
@@ -37,6 +38,7 @@ public sealed class SignatureNormalizationTests
     [Theory]
     [InlineData("Npgsql.PostgresException", "PostgresException")]
     [InlineData("Error", "Error")]
+    [InlineData(".Error", "Error")]
     [InlineData("Foo.Outer+Inner", "Outer+Inner")]
     public void ExceptionType_ShortName_DropsTheNamespace(string type, string expected) =>
         ExceptionTypeName.ShortName(type).ShouldBe(expected);
@@ -62,6 +64,15 @@ public sealed class SignatureNormalizationTests
     [InlineData("at Orders.Order..ctor(Int32 id)", "Orders.Order.ctor")]
     [InlineData("at Program.<Main>$(String[] args) in /src/Program.cs:line 3", "Program.Main")]
     [InlineData("at Orders.Worker.MoveNext()", "Orders.Worker.MoveNext")]
+    // Only the MoveNext of a state machine is dropped, once.
+    [InlineData("at MoveNext()", "MoveNext")]
+    [InlineData("at Orders.<Run>d__1.MoveNext.MoveNext()", "Orders.Run.MoveNext")]
+    [InlineData("at Orders.<Run>.MoveNext()", "Orders.Run.MoveNext")]
+    [InlineData("at Orders.<Run>b__0_0.MoveNext()", "Orders.Run.MoveNext")]
+    [InlineData("at Orders.<Run>g__|5_0()", "Orders.Run")]
+    // Generic arguments, nested ones included, wherever they are.
+    [InlineData("at Orders.Get<TKey>(TKey id)", "Orders.Get")]
+    [InlineData("at Orders.Repository[Dictionary[String]Int32].Find(Int32 id)", "Orders.Repository.Find")]
     // Java.
     [InlineData("at com.example.orders.OrderService.create(OrderService.java:42)", "com.example.orders.OrderService.create")]
     [InlineData("at com.example.orders.OrderService.lambda$create$0(OrderService.java:57)", "com.example.orders.OrderService.lambda$create")]
@@ -72,6 +83,7 @@ public sealed class SignatureNormalizationTests
     [InlineData("at new Order (/app/src/order.js:5:11)", "Order")]
     [InlineData("at Object.<anonymous> (/app/index.js:1:1)", "Object.anonymous")]
     [InlineData("at /app/src/index.js:10:5", "index.js")]
+    [InlineData("at /index.js:10:5", "index.js")]
     // Reported locations.
     [InlineData("Orders.OrderService.Create", "Orders.OrderService.Create")]
     [InlineData("  OrderService.cs:42  ", "OrderService.cs")]

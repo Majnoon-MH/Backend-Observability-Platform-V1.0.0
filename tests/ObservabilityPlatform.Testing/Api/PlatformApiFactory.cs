@@ -30,6 +30,11 @@ public class PlatformApiFactory : WebApplicationFactory<Program>
         {
             ["ConnectionStrings:Platform"] = connectionString,
             ["Database:ApplyMigrationsOnStartup"] = "false",
+
+            // The test container has no certificate, and one persona sends far more requests than a person would.
+            ["Database:RequireTls"] = "false",
+            ["RateLimits:People:TokenLimit"] = "100000",
+            ["RateLimits:People:TokensPerPeriod"] = "100000",
             ["Authentication:Authority"] = TestTokenIssuer.Issuer,
             ["Authentication:Audience"] = TestTokenIssuer.Audience,
             ["Authentication:RequireHttpsMetadata"] = "true",

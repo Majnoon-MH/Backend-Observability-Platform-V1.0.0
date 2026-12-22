@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using ObservabilityPlatform.Api.RateLimiting;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Domain.Identity;
 
@@ -87,16 +88,16 @@ internal static class SecuritySetup
     }
 }
 
-/// <summary>Endpoint conventions: every endpoint states who may call it.</summary>
+/// <summary>Endpoint conventions: every endpoint states who may call it. Endpoints for people also get the per-person rate limit.</summary>
 public static class EndpointAccess
 {
     public static TBuilder RequirePermission<TBuilder>(this TBuilder builder, string permission)
         where TBuilder : IEndpointConventionBuilder =>
-        builder.RequireAuthorization(PlatformPolicies.ForPermission(permission));
+        builder.RequireAuthorization(PlatformPolicies.ForPermission(permission)).RequireRateLimiting(RateLimitingSetup.PeoplePolicy);
 
     public static TBuilder RequireSignedInUser<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>
-        builder.RequireAuthorization(PlatformPolicies.SignedIn);
+        builder.RequireAuthorization(PlatformPolicies.SignedIn).RequireRateLimiting(RateLimitingSetup.PeoplePolicy);
 
     public static TBuilder RequireSourceApiKey<TBuilder>(this TBuilder builder)
         where TBuilder : IEndpointConventionBuilder =>

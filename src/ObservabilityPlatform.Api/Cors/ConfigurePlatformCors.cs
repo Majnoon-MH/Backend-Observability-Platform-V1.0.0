@@ -20,7 +20,7 @@ public sealed class ConfigurePlatformCors(IOptions<CorsSettings> settings) : ICo
 
         options.AddDefaultPolicy(policy => policy
             .WithOrigins([.. origins])
-            .WithMethods(HttpMethods.Get, HttpMethods.Post, HttpMethods.Put, HttpMethods.Patch, HttpMethods.Delete)
+            .WithMethods(HttpMethods.Get, HttpMethods.Post, HttpMethods.Put)
             .WithHeaders(HeaderNames.Authorization, HeaderNames.ContentType, CorrelationIds.HeaderName)
             .WithExposedHeaders(CorrelationIds.HeaderName, HeaderNames.RetryAfter)
             .SetPreflightMaxAge(TimeSpan.FromMinutes(10)));

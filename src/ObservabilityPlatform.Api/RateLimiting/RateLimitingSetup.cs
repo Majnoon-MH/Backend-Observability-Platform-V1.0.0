@@ -5,18 +5,22 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Api.Security;
+using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Contracts.Errors;
 using ObservabilityPlatform.Domain.Audit;
 
 namespace ObservabilityPlatform.Api.RateLimiting;
 
-/// <summary>Bound from the <c>RateLimits</c> section (ARCHITECTURE section 9.5, D-045).</summary>
+/// <summary>Bound from the <c>RateLimits</c> section (ARCHITECTURE section 9.5, D-045, D-063).</summary>
 public sealed class RateLimitSettings
 {
     public const string SectionName = "RateLimits";
 
     /// <summary>Per source (API key's source): 20 requests per second on average, bursts of up to 40.</summary>
     public TokenBucketSettings Ingestion { get; set; } = new() { TokenLimit = 40, TokensPerPeriod = 20, ReplenishmentPeriod = TimeSpan.FromSeconds(1) };
+
+    /// <summary>Per signed-in person, over every endpoint for people: 10 requests per second on average, bursts of up to 40.</summary>
+    public TokenBucketSettings People { get; set; } = new() { TokenLimit = 40, TokensPerPeriod = 10, ReplenishmentPeriod = TimeSpan.FromSeconds(1) };
 }
 
 /// <summary>A token bucket: each request takes a token; <see cref="TokensPerPeriod"/> come back every period, up to <see cref="TokenLimit"/>.</summary>
@@ -37,42 +41,48 @@ public sealed class RateLimitSettingsValidator : IValidateOptions<RateLimitSetti
     {
         ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
-        var bucket = options.Ingestion;
-        const string Prefix = RateLimitSettings.SectionName + ":" + nameof(RateLimitSettings.Ingestion) + ":";
+        Check(nameof(RateLimitSettings.Ingestion), options.Ingestion, failures);
+        Check(nameof(RateLimitSettings.People), options.People, failures);
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    private static void Check(string name, TokenBucketSettings? bucket, List<string> failures)
+    {
+        var section = $"{RateLimitSettings.SectionName}:{name}";
         if (bucket is null)
         {
-            failures.Add($"{Prefix.TrimEnd(':')} is required.");
-            return ValidateOptionsResult.Fail(failures);
+            failures.Add($"{section} is required.");
+            return;
         }
 
         if (bucket.TokenLimit < 1)
         {
-            failures.Add($"{Prefix}{nameof(TokenBucketSettings.TokenLimit)} must be at least 1.");
+            failures.Add($"{section}:{nameof(TokenBucketSettings.TokenLimit)} must be at least 1.");
         }
 
         if (bucket.TokensPerPeriod < 1)
         {
-            failures.Add($"{Prefix}{nameof(TokenBucketSettings.TokensPerPeriod)} must be at least 1.");
+            failures.Add($"{section}:{nameof(TokenBucketSettings.TokensPerPeriod)} must be at least 1.");
         }
 
         if (bucket.ReplenishmentPeriod <= TimeSpan.Zero || bucket.ReplenishmentPeriod > MaxReplenishmentPeriod)
         {
-            failures.Add($"{Prefix}{nameof(TokenBucketSettings.ReplenishmentPeriod)} must be more than 00:00:00 and at most 1.00:00:00.");
+            failures.Add($"{section}:{nameof(TokenBucketSettings.ReplenishmentPeriod)} must be more than 00:00:00 and at most 1.00:00:00.");
         }
-
-        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }
 
 /// <summary>
-/// Rate limiting (spec S6, D-045). The ingestion policy gives each source its own token bucket, keyed by the source of
-/// the authenticated API key; it runs after authentication, so unauthenticated requests are refused with <c>401</c>
-/// before they take a token. A refusal answers <c>429</c> with <c>Retry-After</c> and is recorded as an aggregated
-/// <c>security.rate_limited</c> security event.
+/// Rate limiting (spec S6, D-045, D-063). Each source has its own token bucket for ingestion, keyed by the source of the
+/// authenticated API key, and each signed-in person has one for every endpoint for people (<see cref="EndpointAccess"/>
+/// adds it with the access policy, so no endpoint can forget it). Limits apply after authorization, so refused requests
+/// (<c>401</c>, <c>403</c>) take no token. A limited request gets <c>429</c> with <c>Retry-After</c> and is recorded as
+/// an aggregated <c>security.rate_limited</c> security event.
 /// </summary>
 internal static class RateLimitingSetup
 {
     public const string IngestionPolicy = "ingestion-per-source";
+    public const string PeoplePolicy = "people-per-user";
 
     public static IServiceCollection AddPlatformRateLimiting(this IServiceCollection services, IConfiguration configuration)
     {
@@ -83,10 +93,11 @@ internal static class RateLimitingSetup
         services.AddRateLimiter(_ => { });
         services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitSettings>>((options, settings) =>
         {
-            var ingestion = settings.Value.Ingestion;
+            var (ingestion, people) = (settings.Value.Ingestion, settings.Value.People);
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = OnRejectedAsync;
             options.AddPolicy(IngestionPolicy, context => PerSource(context, ingestion));
+            options.AddPolicy(PeoplePolicy, context => PerPerson(context, people));
         });
         return services;
     }
@@ -96,17 +107,15 @@ internal static class RateLimitingSetup
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(bucket);
-        var sourceId = context.User.FindFirstValue(PlatformClaimTypes.SourceId);
-        return sourceId is null
-            ? RateLimitPartition.GetNoLimiter(string.Empty)
-            : RateLimitPartition.GetTokenBucketLimiter(sourceId, _ => new TokenBucketRateLimiterOptions
-            {
-                TokenLimit = bucket.TokenLimit,
-                TokensPerPeriod = bucket.TokensPerPeriod,
-                ReplenishmentPeriod = bucket.ReplenishmentPeriod,
-                QueueLimit = 0,
-                AutoReplenishment = true,
-            });
+        return BucketFor(context.User.FindFirstValue(PlatformClaimTypes.SourceId), bucket);
+    }
+
+    /// <summary>One bucket per signed-in person, whatever their token or address. Without a person there is nothing to limit.</summary>
+    public static RateLimitPartition<string> PerPerson(HttpContext context, TokenBucketSettings bucket)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(bucket);
+        return BucketFor(PersonBehind(context)?.Id.ToString(), bucket);
     }
 
     /// <summary>Whole seconds, at least 1: <c>Retry-After</c> takes an integer.</summary>
@@ -118,19 +127,38 @@ internal static class RateLimitingSetup
             : 1;
     }
 
-    /// <summary>The source of the API key; anonymous for a principal without one (another policy's limiter).</summary>
-    public static AuditActor ActorFor(ClaimsPrincipal user)
+    /// <summary>Who was limited: the signed-in person, or the source of the API key.</summary>
+    public static AuditActor ActorFor(HttpContext context)
     {
-        ArgumentNullException.ThrowIfNull(user);
-        var sourceId = user.FindFirstValue(PlatformClaimTypes.SourceId);
+        ArgumentNullException.ThrowIfNull(context);
+        if (PersonBehind(context) is { } person)
+        {
+            return AuditActor.ForUser(person.Reference);
+        }
+
+        var sourceId = context.User.FindFirstValue(PlatformClaimTypes.SourceId);
         if (!Guid.TryParse(sourceId, out var id))
         {
             return AuditActor.Anonymous;
         }
 
-        var name = user.FindFirstValue(PlatformClaimTypes.SourceName);
+        var name = context.User.FindFirstValue(PlatformClaimTypes.SourceName);
         return AuditActor.ForSource(id, string.IsNullOrWhiteSpace(name) ? sourceId! : name);
     }
+
+    private static SignedInUser? PersonBehind(HttpContext context) => context.RequestServices?.GetService<CurrentUser>()?.User;
+
+    private static RateLimitPartition<string> BucketFor(string? key, TokenBucketSettings bucket) =>
+        key is null
+            ? RateLimitPartition.GetNoLimiter(string.Empty)
+            : RateLimitPartition.GetTokenBucketLimiter(key, _ => new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = bucket.TokenLimit,
+                TokensPerPeriod = bucket.TokensPerPeriod,
+                ReplenishmentPeriod = bucket.ReplenishmentPeriod,
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            });
 
     private static async ValueTask OnRejectedAsync(OnRejectedContext context, CancellationToken cancellationToken)
     {
@@ -138,8 +166,9 @@ internal static class RateLimitingSetup
         var seconds = RetryAfterSeconds(context.Lease);
         http.Response.Headers.RetryAfter = seconds.ToString(CultureInfo.InvariantCulture);
 
+        var actor = ActorFor(http);
         http.RequestServices.GetRequiredService<SecurityEventRecorder>()
-            .RateLimited(ActorFor(http.User), PlatformAuthorizationResultHandler.DescribeEndpoint(http));
+            .RateLimited(actor, PlatformAuthorizationResultHandler.DescribeEndpoint(http));
 
         await http.RequestServices.GetRequiredService<IProblemDetailsService>().WriteAsync(new ProblemDetailsContext
         {
@@ -150,7 +179,7 @@ internal static class RateLimitingSetup
                 Title = "Too many requests",
                 Detail = string.Create(
                     CultureInfo.InvariantCulture,
-                    $"This source sent too many requests. Retry after {seconds} {(seconds == 1 ? "second" : "seconds")}."),
+                    $"{(actor.Type == ActorType.User ? "You" : "This source")} sent too many requests. Retry after {seconds} {(seconds == 1 ? "second" : "seconds")}."),
                 Extensions = { ["code"] = ProblemCodes.RateLimited },
             },
         });

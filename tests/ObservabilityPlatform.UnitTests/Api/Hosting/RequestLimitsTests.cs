@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -18,6 +19,7 @@ public sealed class RequestLimitsTests
     {
         Settings.MaxBodyBytes.ShouldBe(65_536);
         Settings.MaxIngestionBodyBytes.ShouldBe(5_242_880);
+        Settings.Timeout.ShouldBe(TimeSpan.FromSeconds(30));
         new RequestLimitSettingsValidator().Validate(null, Settings).Succeeded.ShouldBeTrue();
     }
 
@@ -37,6 +39,21 @@ public sealed class RequestLimitsTests
             result.Failures!.ShouldAllBe(failure => failure.StartsWith("RequestLimits:", StringComparison.Ordinal)
                 && failure.EndsWith("must be between 1024 and 104857600 bytes.", StringComparison.Ordinal));
         }
+    }
+
+    [Theory]
+    [InlineData("00:00:01", true)]
+    [InlineData("00:10:00", true)]
+    [InlineData("00:00:00.999", false)]
+    [InlineData("00:10:00.001", false)]
+    [InlineData("-00:00:01", false)]
+    public void TheTimeout_MustBeBetween1SecondAnd10Minutes(string timeout, bool valid)
+    {
+        var settings = new RequestLimitSettings { Timeout = TimeSpan.Parse(timeout, CultureInfo.InvariantCulture) };
+
+        var result = new RequestLimitSettingsValidator().Validate(null, settings);
+
+        (result.Failures ?? []).ShouldBe(valid ? [] : ["RequestLimits:Timeout must be between 00:00:01 and 00:10:00."]);
     }
 
     [Fact]

@@ -46,6 +46,11 @@ public sealed class AuditTests(AuditTests.AuditFixture api) : IClassFixture<Audi
             api, (admin, path) => admin.PostEmptyAsync($"{path}/disable"), (admin, path) => admin.PostEmptyAsync($"{path}/enable"))),
         [AuditActions.BootstrapSuperAdministratorApplied] = async api => Target(AuditTargets.User, await TestUsers.IdOfAsync(
             api, new TestPersona(RootSubject, "Root", [Role.SuperAdministrator], AllSources: true))),
+        [AuditActions.RetentionCleanup] = async api =>
+        {
+            await RetentionCleanupScript.RunAsync(api.Database.OwnerConnectionString, commit: true, "Dana Data", [], Cancel);
+            return "category=Administration";
+        },
         [AuditActions.AuthenticationFailed] = async api => "actorId=" + (await PresentAWrongSecretAsync(api)).KeyId,
         [AuditActions.AccessDenied] = async api => "actorId=" + await RefuseAPersonAsync(api, TestUsers.NewPerson("Nils Nothing"), HttpMethod.Get),
         [AuditActions.MfaRequired] = async api => "actorId=" + await RefuseAPersonAsync(api, TestPersonas.Administrator, HttpMethod.Post),

@@ -25,6 +25,12 @@ public sealed class DatabaseOptions
     /// </summary>
     public bool ApplyMigrationsOnStartup { get; set; }
 
+    /// <summary>
+    /// Refuses to start unless every connection string asks for an encrypted connection (spec S7, D-063). Turn it off
+    /// only when the database is reached over a trusted private network, such as one Docker network on one host.
+    /// </summary>
+    public bool RequireTls { get; set; } = true;
+
     /// <summary>The connection string that migrations run with.</summary>
     public string EffectiveMigrationsConnectionString =>
         string.IsNullOrWhiteSpace(MigrationsConnectionString) ? ConnectionString : MigrationsConnectionString;
