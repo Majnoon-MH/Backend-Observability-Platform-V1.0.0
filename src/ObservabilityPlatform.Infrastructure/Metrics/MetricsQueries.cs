@@ -17,33 +17,67 @@ using ObservabilityPlatform.Infrastructure.Persistence;
 namespace ObservabilityPlatform.Infrastructure.Metrics;
 
 /// <summary>
-/// The summary metrics (spec F6, D-018, ARCHITECTURE 7.6): three aggregates over the same filter, sent as one batch in
-/// one read-only REPEATABLE READ transaction, so they describe the same snapshot. Results are kept in
-/// <see cref="HybridCache"/> for <see cref="MetricsOptions.CacheSeconds"/>, keyed by the exact period, the person's
-/// scope and the chosen sources, so people with different scopes never share a result.
+/// The summary metrics (spec F6, D-018, D-067, ARCHITECTURE 7.6). The whole hours of a period come from hourly counts
+/// that database triggers keep exact, the rest from the events themselves, so a month of ten million events reads
+/// thousands of rows instead of all of them. Everything runs in one read-only REPEATABLE READ transaction, so the
+/// numbers describe the same snapshot. Results are kept in <see cref="HybridCache"/> for
+/// <see cref="MetricsOptions.CacheSeconds"/>, keyed by the exact period, the person's scope and the chosen sources, so
+/// people with different scopes never share a result.
 /// </summary>
 internal sealed class MetricsQueries(PlatformDbContext dbContext, HybridCache cache, TimeProvider timeProvider, IOptions<MetricsOptions> options)
     : IMetricsQueries
 {
-    internal const string SeveritySql = "SELECT severity, count(*) FROM events WHERE {0} GROUP BY severity";
+    /// <summary>The events outside the whole hours: less than an hour at each end, or all of a period without a whole hour.</summary>
+    private const string EdgesSql = """
+        WITH edges AS (
+            SELECT severity, endpoint, duration_ms FROM events WHERE occurred_at >= @from AND occurred_at < @first_hour{0}
+            UNION ALL
+            SELECT severity, endpoint, duration_ms FROM events WHERE occurred_at >= @end_hour AND occurred_at < @to{0})
+
+        """;
+
+    internal const string SeveritySql = EdgesSql + """
+        SELECT severity, sum(event_count)::bigint
+        FROM (
+            SELECT severity, event_count FROM event_hourly_counts WHERE hour >= @first_hour AND hour < @end_hour{0}
+            UNION ALL
+            SELECT severity, 1 FROM edges) AS counts
+        GROUP BY severity
+        """;
 
     // Error and Critical only; ties go to the endpoint that sorts first byte by byte, so the order is the same everywhere.
-    internal const string TopEndpointsSql = """
-        SELECT endpoint, count(*) AS errors
-        FROM events
-        WHERE {0} AND severity >= 2 AND endpoint IS NOT NULL
+    internal const string TopEndpointsSql = EdgesSql + """
+        SELECT endpoint, sum(event_count)::bigint AS errors
+        FROM (
+            SELECT endpoint, event_count
+            FROM event_hourly_counts
+            WHERE hour >= @first_hour AND hour < @end_hour{0} AND severity >= 2 AND endpoint <> ''
+            UNION ALL
+            SELECT endpoint, 1 FROM edges WHERE severity >= 2 AND endpoint IS NOT NULL) AS counts
         GROUP BY endpoint
         ORDER BY errors DESC, endpoint COLLATE "C"
         LIMIT 10
         """;
 
-    // duration_sort is duration_ms when there is one and -1 otherwise (D-050), so "duration_sort >= 0" selects exactly the
-    // events with a duration and the percentile can be read from the duration index alone, without the table (D-058).
-    internal const string DurationSql =
-        "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_sort), count(*) FROM events WHERE {0} AND duration_sort >= 0";
+    internal const string DurationRangesSql = EdgesSql + """
+        SELECT (event_duration_bounds())[bucket], coalesce((event_duration_bounds())[bucket + 1], 'Infinity'), sum(event_count)::bigint
+        FROM (
+            SELECT bucket, event_count FROM event_hourly_durations WHERE hour >= @first_hour AND hour < @end_hour{0}
+            UNION ALL
+            SELECT width_bucket(duration_ms, event_duration_bounds()), 1 FROM edges WHERE duration_ms IS NOT NULL) AS counts
+        GROUP BY bucket
+        ORDER BY bucket
+        """;
 
-    // Enough memory to sort a month of durations without spilling to disk; only for this transaction.
-    internal const string WorkMemSql = "SET LOCAL work_mem = '64MB'";
+    // The exact durations around the percentile, within the one or two ranges that hold it (a few percent of the
+    // events). duration_sort is duration_ms when there is one (D-050), and its index has every column used here.
+    internal const string PercentileSql = """
+        SELECT duration_sort
+        FROM events
+        WHERE occurred_at >= @from AND occurred_at < @to{0} AND duration_sort >= @lowest AND duration_sort < @below
+        ORDER BY duration_sort
+        OFFSET @skip LIMIT @take
+        """;
 
     public async Task<MetricsSummary> SummaryAsync(MetricsCriteria criteria, SourceScope scope, CancellationToken cancellationToken)
     {
@@ -86,45 +120,31 @@ internal sealed class MetricsQueries(PlatformDbContext dbContext, HybridCache ca
             ? "all"
             : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(',', sourceIds.Order()))))[..32];
 
+    /// <summary>
+    /// The whole hours (UTC) inside a period: from <c>First</c> up to <c>End</c>. Without any, both are the end of the
+    /// period, so the events before <c>First</c> are the whole period and nothing follows <c>End</c>.
+    /// </summary>
+    internal static (DateTimeOffset First, DateTimeOffset End) WholeHours(Period period)
+    {
+        var first = new DateTimeOffset((period.From.UtcTicks + TimeSpan.TicksPerHour - 1) / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, TimeSpan.Zero);
+        var end = new DateTimeOffset(period.To.UtcTicks / TimeSpan.TicksPerHour * TimeSpan.TicksPerHour, TimeSpan.Zero);
+        return first < end ? (first, end) : (period.To, period.To);
+    }
+
     private async Task<MetricsSummary> ComputeAsync(MetricsCriteria criteria, SourceScope scope, CancellationToken cancellationToken)
     {
-        var filter = new StringBuilder("occurred_at >= @from AND occurred_at < @to");
-        if (!scope.AllSources)
-        {
-            filter.Append(" AND source_id = ANY(@scope)");
-        }
-
-        if (criteria.SourceIds.Count > 0)
-        {
-            filter.Append(" AND source_id = ANY(@sources)");
-        }
-
+        var period = new Period(criteria.Period.From, criteria.Period.To);
         await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken);
-        var connection = (NpgsqlConnection)dbContext.Database.GetDbConnection();
-        await using var batch = new NpgsqlBatch(connection, (NpgsqlTransaction)transaction.GetDbTransaction());
+        await using var batch = new NpgsqlBatch(
+            (NpgsqlConnection)dbContext.Database.GetDbConnection(), (NpgsqlTransaction)transaction.GetDbTransaction());
         batch.BatchCommands.Add(new NpgsqlBatchCommand("SET TRANSACTION READ ONLY"));
-        batch.BatchCommands.Add(new NpgsqlBatchCommand(WorkMemSql));
-        foreach (var sql in new[] { SeveritySql, TopEndpointsSql, DurationSql })
-        {
-            var command = new NpgsqlBatchCommand(string.Format(CultureInfo.InvariantCulture, sql, filter));
-            command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("from", criteria.Period.From));
-            command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("to", criteria.Period.To));
-            if (!scope.AllSources)
-            {
-                command.Parameters.Add(new NpgsqlParameter<Guid[]>("scope", [.. scope.SourceIds]));
-            }
-
-            if (criteria.SourceIds.Count > 0)
-            {
-                command.Parameters.Add(new NpgsqlParameter<Guid[]>("sources", [.. criteria.SourceIds]));
-            }
-
-            batch.BatchCommands.Add(command);
-        }
+        batch.BatchCommands.Add(Command(SeveritySql, period, criteria, scope));
+        batch.BatchCommands.Add(Command(TopEndpointsSql, period, criteria, scope));
+        batch.BatchCommands.Add(Command(DurationRangesSql, period, criteria, scope));
 
         var bySeverity = Severities.All.ToDictionary(severity => severity.ToString(), _ => 0L, StringComparer.Ordinal);
         var topEndpoints = new List<FailingEndpoint>();
-        RequestDuration duration;
+        var durations = new List<DurationRange>();
         await using (var reader = await batch.ExecuteReaderAsync(cancellationToken))
         {
             while (await reader.ReadAsync(cancellationToken))
@@ -139,12 +159,65 @@ internal sealed class MetricsQueries(PlatformDbContext dbContext, HybridCache ca
             }
 
             await reader.NextResultAsync(cancellationToken);
-            await reader.ReadAsync(cancellationToken);
-            duration = new RequestDuration(await reader.IsDBNullAsync(0, cancellationToken) ? null : reader.GetDouble(0), reader.GetInt64(1));
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                durations.Add(new DurationRange(reader.GetDouble(0), reader.GetDouble(1), reader.GetInt64(2)));
+            }
+        }
+
+        double? p95 = null;
+        if (durations.Count > 0)
+        {
+            var position = PercentilePosition.Locate(durations, 0.95);
+            batch.BatchCommands.Clear();
+            var command = Command(PercentileSql, period, criteria, scope);
+            command.Parameters.Add(new NpgsqlParameter<double>("lowest", position.From));
+            command.Parameters.Add(new NpgsqlParameter<double>("below", position.Below));
+            command.Parameters.Add(new NpgsqlParameter<long>("skip", position.Skip));
+            command.Parameters.Add(new NpgsqlParameter<int>("take", position.Take));
+            batch.BatchCommands.Add(command);
+            var around = new List<double>(position.Take);
+            await using var reader = await batch.ExecuteReaderAsync(cancellationToken);
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                around.Add(reader.GetDouble(0));
+            }
+
+            p95 = position.Interpolate(around);
         }
 
         await transaction.CommitAsync(cancellationToken);
         return new MetricsSummary(
-            new Period(criteria.Period.From, criteria.Period.To), timeProvider.GetUtcNow(), FromCache: false, bySeverity, topEndpoints, duration);
+            period, timeProvider.GetUtcNow(), FromCache: false, bySeverity, topEndpoints, new RequestDuration(p95, durations.Sum(range => range.Count)));
+    }
+
+    /// <summary>The statement with the period, limited to the person's scope and the chosen sources.</summary>
+    private static NpgsqlBatchCommand Command(string sql, Period period, MetricsCriteria criteria, SourceScope scope)
+    {
+        var sources = new StringBuilder();
+        var command = new NpgsqlBatchCommand();
+        if (!scope.AllSources)
+        {
+            sources.Append(" AND source_id = ANY(@scope)");
+            command.Parameters.Add(new NpgsqlParameter<Guid[]>("scope", [.. scope.SourceIds]));
+        }
+
+        if (criteria.SourceIds.Count > 0)
+        {
+            sources.Append(" AND source_id = ANY(@sources)");
+            command.Parameters.Add(new NpgsqlParameter<Guid[]>("sources", [.. criteria.SourceIds]));
+        }
+
+        var (firstHour, endHour) = WholeHours(period);
+        command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("from", period.From));
+        command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("to", period.To));
+        if (sql.Contains("@first_hour", StringComparison.Ordinal))
+        {
+            command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("first_hour", firstHour));
+            command.Parameters.Add(new NpgsqlParameter<DateTimeOffset>("end_hour", endHour));
+        }
+
+        command.CommandText = string.Format(CultureInfo.InvariantCulture, sql, sources);
+        return command;
     }
 }

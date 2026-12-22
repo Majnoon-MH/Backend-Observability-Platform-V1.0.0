@@ -38,6 +38,7 @@ public sealed class RetentionCleanupTests(PostgresServerFixture server)
         await RunAsync(database, commit: true);
 
         await RemainingAsync(database, events: 1, incidents: 1, changes: 1, audit: 2);
+        await HourlyCounts.ShouldEqualTheEventsAsync(database, Cancel);
         await using var context = database.CreateOwnerDbContext();
         (await context.Events.SingleAsync(Cancel)).ClientEventId.Value.ShouldBe("evt-89-days");
         (await context.Incidents.SingleAsync(Cancel)).OccurrenceCount.ShouldBe(1, "an incident keeps its count when its events are gone");

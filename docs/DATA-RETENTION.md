@@ -9,6 +9,8 @@ How long the platform keeps each kind of data, why, and how it is removed. Spec:
 | Data | Table | Kept for | Why this long |
 |---|---|---|---|
 | Events, with exception details and attributes | `events` | **90 days** after the event happened | Investigations look at recent failures; events are the largest and most sensitive data |
+| Counts of events per source, hour, severity and failing endpoint | `event_hourly_counts` | As long as the events they count | Make the summary fast; database triggers subtract an event the moment it is deleted (D-067) |
+| Counts of events per source, hour and range of duration | `event_hourly_durations` | As long as the events they count | The same |
 | Incidents, with their counts and dates | `incidents` | **400 days** after the incident was last seen | A yearly pattern stays visible, and a returning problem finds its earlier review |
 | Review history of an incident (who, when, note) | `incident_status_changes` | As long as its incident | It explains the incident; the audit log keeps every status change longer |
 | Audit records and security records | `audit_log` | **7 years** | Accountability for access and administration outlives the operational data |

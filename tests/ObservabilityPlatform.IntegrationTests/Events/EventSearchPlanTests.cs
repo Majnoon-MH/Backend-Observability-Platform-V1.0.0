@@ -111,6 +111,32 @@ public sealed class EventSearchPlanTests(SeededEventsFixture seeded) : IClassFix
         }
     }
 
+    /// <summary>
+    /// Filters combined with a scope or with each other are checked inside the index (D-068): neither the count nor the
+    /// search for the page's IDs reads events that don't match. Reading them took 30 seconds at ten million events.
+    /// </summary>
+    [Theory]
+    [InlineData("GET /api/never-called", null, null, new[] { EndpointIndex })]
+    [InlineData("POST /api/orders", "Information", null, new[] { EndpointIndex })]
+    [InlineData(null, "Critical", "Database", new[] { CategoryIndex, SeverityIndex })]
+    [InlineData(null, null, "Authentication", new[] { CategoryIndex })]
+    public async Task CombinedFilters_AreCheckedInsideTheIndex(string? endpoint, string? severity, string? category, string[] indexes)
+    {
+        var request = new PlanSearch
+        {
+            Days = 30,
+            Endpoint = endpoint,
+            Severities = severity is null ? null : [severity],
+            ErrorCategories = category is null ? null : [category],
+        };
+
+        var (count, page) = await ExplainSearchAsync(request, SourceScope.Only([SeedScript.SourceIds[1]]));
+
+        count.Nodes.ShouldContain(node => node.NodeType == "Index Only Scan" && indexes.Contains(node.Index), count.ToString());
+        page.Nodes.Where(node => node.Index is not null && node.Index != "pk_events" && !node.Index.Contains("sources", StringComparison.Ordinal))
+            .ShouldAllBe(node => node.NodeType == "Index Only Scan", page.ToString());
+    }
+
     [Fact]
     public async Task OneEvent_IsReadByItsPrimaryKey()
     {
