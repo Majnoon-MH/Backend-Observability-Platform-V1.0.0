@@ -65,8 +65,9 @@ public sealed class FunctionalApiFactory(string connectionString, IReadOnlyDicti
                         caller.FindFirstValue(PlatformClaimTypes.SourceName),
                         caller.FindFirstValue(PlatformClaimTypes.ApiKeyId),
                         caller.Identity?.AuthenticationType)))
-                    .RequireSourceApiKey();
-                endpoints.MapGet(UndeclaredPolicyPath, () => "This endpoint declares no access policy.");
+                    .RequireSourceApiKey()
+                    .ExcludeFromDescription();
+                endpoints.MapGet(UndeclaredPolicyPath, () => "This endpoint declares no access policy.").ExcludeFromDescription();
             });
         };
     }

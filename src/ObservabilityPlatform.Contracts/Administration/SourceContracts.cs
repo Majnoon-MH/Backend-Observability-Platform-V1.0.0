@@ -8,7 +8,7 @@ public enum SourceStatus
     Revoked,
 }
 
-/// <summary>Whether a key can still authenticate. The source must also be <see cref="SourceStatus.Active"/>.</summary>
+/// <summary>Whether a key can still authenticate. The source must also be <c>Active</c>.</summary>
 public enum SourceKeyStatus
 {
     Active,
@@ -41,7 +41,7 @@ public sealed record SourceDetails(
     Guid? StatusChangedByUserId,
     IReadOnlyList<SourceKeySummary> Keys);
 
-/// <summary>A key as listed: <see cref="KeyId"/> is its public part and is safe to show.</summary>
+/// <summary>A key as listed: <c>keyId</c> is its public part and is safe to show.</summary>
 public sealed record SourceKeySummary(
     Guid Id,
     string KeyId,
@@ -52,11 +52,11 @@ public sealed record SourceKeySummary(
     DateTimeOffset? RevokedAt,
     DateTimeOffset? LastUsedAt);
 
-/// <summary><c>POST /api/v1/admin/sources/{id}/keys</c>. Without <see cref="ExpiresAt"/> the key doesn't expire.</summary>
+/// <summary><c>POST /api/v1/admin/sources/{id}/keys</c>. Without <c>expiresAt</c> the key doesn't expire.</summary>
 public sealed record CreateSourceKeyRequest(string? Label, DateTimeOffset? ExpiresAt);
 
 /// <summary>
-/// The new key, including the full <see cref="ApiKey"/>. This is the only time the secret is shown: the platform
+/// The new key, including the full <c>apiKey</c>. This is the only time the secret is shown: the platform
 /// stores just its hash (D-012), so a lost key must be revoked and replaced.
 /// </summary>
 public sealed record CreatedSourceKey(

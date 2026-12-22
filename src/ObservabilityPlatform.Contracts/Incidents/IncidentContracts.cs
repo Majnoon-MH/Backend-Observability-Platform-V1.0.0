@@ -20,7 +20,7 @@ public enum IncidentSort
 
 /// <summary>
 /// The query of <c>GET /api/v1/incidents</c> (D-055), as sent: values are checked by the handler, so every problem is
-/// reported under its parameter. <see cref="From"/> and <see cref="To"/> filter on the last time an incident was seen.
+/// reported under its parameter. <c>from</c> and <c>to</c> filter on the last time an incident was seen.
 /// </summary>
 public sealed record SearchIncidentsRequest
 {
@@ -64,7 +64,7 @@ public sealed record IncidentListItem(
 
 /// <summary>
 /// One incident (<c>GET /api/v1/incidents/{id}</c>): the list fields, who changed the status last, and the statuses it
-/// can move to now (<see cref="AllowedNextStatuses"/>, D-002), so a UI offers only those.
+/// can move to now (<c>allowedNextStatuses</c>, D-002), so a UI offers only those.
 /// </summary>
 public sealed record IncidentDetails(
     Guid Id,
@@ -94,13 +94,13 @@ public sealed record ChangedBy(Guid UserId, string DisplayName);
 public sealed record IncidentHistoryItem(Guid Id, IncidentStatus FromStatus, IncidentStatus ToStatus, DateTimeOffset ChangedAt, ChangedBy ChangedBy, string? Note);
 
 /// <summary>
-/// The body of <c>POST /api/v1/incidents/{id}/status-changes</c>. <see cref="ExpectedVersion"/> is the
+/// The body of <c>POST /api/v1/incidents/{id}/status-changes</c>. <c>expectedVersion</c> is the
 /// <c>statusVersion</c> the person saw: if someone changed the status since, the answer is <c>409 concurrency-conflict</c>.
 /// </summary>
 public sealed record ChangeIncidentStatusRequest(string? Status, string? Note, int? ExpectedVersion);
 
 /// <summary>
 /// A page of events (<c>GET /api/v1/incidents/{id}/events</c>), newest first. Like the event search, the total stops
-/// at 10,000 (<see cref="TotalCountCapped"/>); the incident's own <c>occurrenceCount</c> is exact.
+/// at 10,000 (<c>totalCountCapped</c>); the incident's own <c>occurrenceCount</c> is exact.
 /// </summary>
 public sealed record EventPage(IReadOnlyList<EventListItem> Items, int Page, int PageSize, long TotalCount, long TotalPages, bool TotalCountCapped);

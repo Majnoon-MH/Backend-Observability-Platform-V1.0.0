@@ -11,7 +11,7 @@ public enum Severity
     Critical,
 }
 
-/// <summary>A broad kind of failure. Reported values that match none of these are stored as <see cref="Other"/>.</summary>
+/// <summary>A broad kind of failure. Reported values that match none of these are stored as <c>Other</c>.</summary>
 public enum ErrorCategory
 {
     Validation,
@@ -64,7 +64,7 @@ public sealed record SearchEventsRequest
 
 /// <summary>
 /// One page of matching events, with the period that was searched and the number of matching events. That count
-/// stops at <see cref="MaxTotalCount"/>, the deepest item paging reaches: when more events match,
+/// stops at 10,000, the deepest item paging reaches: when more events match,
 /// <paramref name="TotalCountCapped"/> is true and the UI shows "10,000+" (D-051).
 /// </summary>
 public sealed record EventSearchResponse(

@@ -1,6 +1,9 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.OpenApi;
 using ObservabilityPlatform.Api.Security;
 using ObservabilityPlatform.Domain.Identity;
@@ -10,7 +13,8 @@ namespace ObservabilityPlatform.Api.OpenApi;
 /// <summary>
 /// Puts the access rules into the OpenAPI document (D-047): the two schemes that are never interchangeable, and on each
 /// operation the scheme it accepts, the permission it needs (<c>x-required-permission</c>) and whether that permission
-/// needs a multi-factor sign-in (<c>x-requires-mfa</c>). Public operations have no security requirement.
+/// needs a multi-factor sign-in (<c>x-requires-mfa</c>), with the failures every such operation shares. Public operations
+/// have no security requirement.
 /// </summary>
 internal static class OpenApiSecurity
 {
@@ -18,6 +22,12 @@ internal static class OpenApiSecurity
     public const string ApiKeyScheme = "ApiKey";
     public const string PermissionExtension = "x-required-permission";
     public const string MfaExtension = "x-requires-mfa";
+
+    private static readonly int[] FailuresForPeople =
+        [StatusCodes.Status401Unauthorized, StatusCodes.Status403Forbidden, StatusCodes.Status429TooManyRequests, StatusCodes.Status504GatewayTimeout];
+
+    private static readonly int[] FailuresForSources =
+        [StatusCodes.Status401Unauthorized, StatusCodes.Status429TooManyRequests, StatusCodes.Status504GatewayTimeout];
 
     public static Task AddSchemesAsync(OpenApiDocument document, OpenApiDocumentTransformerContext context, CancellationToken cancellationToken)
     {
@@ -53,6 +63,7 @@ internal static class OpenApiSecurity
         var scheme = policy == PlatformPolicies.SourceApiKey ? ApiKeyScheme : BearerScheme;
         operation.Security ??= [];
         operation.Security.Add(new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference(scheme, context.Document)] = [] });
+        AddCommonFailures(operation, context.Document, scheme == BearerScheme ? FailuresForPeople : FailuresForSources);
 
         if (policy.StartsWith(PlatformPolicies.PermissionPrefix, StringComparison.Ordinal))
         {
@@ -63,5 +74,30 @@ internal static class OpenApiSecurity
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>What every protected endpoint can answer, whatever it does; an endpoint's own entries stay as they are.</summary>
+    private static void AddCommonFailures(OpenApiOperation operation, OpenApiDocument? document, int[] statuses)
+    {
+        var responses = operation.Responses ?? [];
+        foreach (var status in statuses)
+        {
+            responses.TryAdd(status.ToString(CultureInfo.InvariantCulture), new OpenApiResponse
+            {
+                Description = ReasonPhrases.GetReasonPhrase(status),
+                Content = new Dictionary<string, OpenApiMediaType>(StringComparer.Ordinal)
+                {
+                    ["application/problem+json"] = new() { Schema = new OpenApiSchemaReference(nameof(ProblemDetails), document) },
+                },
+            });
+        }
+
+        var ordered = new OpenApiResponses();
+        foreach (var (status, response) in responses.OrderBy(response => response.Key, StringComparer.Ordinal))
+        {
+            ordered.Add(status, response);
+        }
+
+        operation.Responses = ordered;
     }
 }

@@ -135,7 +135,7 @@ public sealed class StartupTests(PostgresServerFixture server)
         ingest.TryGetProperty("x-required-permission", out _).ShouldBeFalse();
         ingest.GetProperty("requestBody").GetProperty("content").TryGetProperty("application/json", out _).ShouldBeTrue();
         ingest.GetProperty("responses").EnumerateObject().Select(response => response.Name)
-            .ShouldBe(["200", "400", "401", "413", "415", "429"], ignoreOrder: true);
+            .ShouldBe(["200", "400", "401", "413", "415", "429", "504"]);
 
         var register = Operation(openApi, "/api/v1/admin/sources", "post");
         SchemesOf(register).ShouldBe(["Bearer"]);
@@ -161,7 +161,7 @@ public sealed class StartupTests(PostgresServerFixture server)
 
         var details = Operation(openApi, "/api/v1/events/{id}", "get");
         details.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.EventsRead);
-        details.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldContain("404");
+        details.GetProperty("responses").EnumerateObject().Select(response => response.Name).ShouldBe(["200", "401", "403", "404", "429", "504"]);
 
         var incidents = Operation(openApi, "/api/v1/incidents", "get");
         incidents.GetProperty("x-required-permission").GetString().ShouldBe(PlatformPermissions.IncidentsRead);
