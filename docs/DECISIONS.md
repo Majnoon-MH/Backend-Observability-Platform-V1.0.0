@@ -82,6 +82,8 @@ Every technical and product decision for this project is recorded here, so that 
 | D-064 | Mutation testing | Stryker.NET 5.2 on `Domain` and `Application` with the unit tests, score at least 80%, through `mutation.ps1`; weekly in CI, not on every push | Recommended · Fastest | Claude | Accepted |
 | D-065 | Production hosting | Docker Compose on one Linux VM: Traefik (TLS, the only published service, a limit per client address), API, Keycloak, PostgreSQL 18; schema applied by script; daily backups (resolves P-003) | Recommended · Fastest | Claude | Accepted |
 | D-066 | Published API contract | `docs/api/openapi.json` is the frozen `v1`; a test fails when the API serves anything else; schemas and failures are described exactly | Recommended · Cleanest | Claude | Accepted |
+| D-067 | Hourly counts for the summary | Two small tables of counts per source and hour, kept exact by triggers on `events`; the 95th percentile stays exact through a histogram and the duration index (D-018's scaling path) | Recommended · Cleanest | Claude | Accepted |
+| D-068 | Search indexes that hold every filter | The filter and time indexes include the other filters and the sort keys; a page is found by its IDs first; no index for Information; more frequent vacuum of new events | Recommended | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -205,7 +207,7 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-018: Summary metrics computed on demand, cached briefly
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
 - **Decision:** `GET /api/v1/metrics/summary` runs SQL aggregates: counts by severity, the top 10 endpoints by error count (Error + Critical), and `percentile_cont(0.95)` over request durations plus the sample size. Results are cached with `HybridCache` for a short TTL, keyed by period and source scope. `refresh=true` bypasses the cache. Every response echoes the exact period, `generatedAt`, and whether it came from the cache.
-- **Scaling path:** Hourly rollup tables when uncached latency exceeds the targets.
+- **Scaling path:** Hourly rollup tables when uncached latency exceeds the targets. *Taken in Step 10: D-067.*
 
 ### D-019: Offset pagination
 - **Status:** Accepted · **By:** Claude · **Labels:** Fastest
@@ -436,7 +438,7 @@ Every technical and product decision for this project is recorded here, so that 
 
 ### D-058: Summary cache
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 7) · **Labels:** Recommended · Fastest
-- **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements).
+- **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements). *Since Step 10 the whole hours come from hourly counts (D-067), and `work_mem` is no longer changed.*
 - **Consequences:** each API instance has its own cache (D-018's scaling path: a distributed L2 later). Cached numbers can be up to `CacheSeconds` old, which the answer says.
 - **Rejected:** caching per person (two people with the same scope would compute the same numbers twice); no cache (every page view would run three aggregates over up to 30 days).
 
@@ -509,3 +511,21 @@ Every technical and product decision for this project is recorded here, so that 
   - The document says what the API sends: numbers are numbers (not "number or string", ASP.NET Core's default), enums are typed strings, errors have `code`, `traceId` and `correlationId`, and every operation lists the failures that come from the shared pipeline (`401`, `403`, `429`, `504`).
 - **Consequences:** the front-end can generate its types from the file without running the backend.
 - **Rejected:** publishing at build time (a build that rewrites a tracked file hides changes instead of showing them); hand-written OpenAPI (drifts).
+
+### D-067: Hourly counts for the summary
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Cleanest
+- **Context:** at 10,000,000 events in 30 days the summary took more than a minute and ended with `504`. One of its three queries, answered from an index alone, still took 24 s: 1.2 s of work and the rest waiting for 570 MB from the disk. No index can fix that, because every event has to be read.
+- **Decision:** `event_hourly_counts` (source, hour, severity, failing endpoint) and `event_hourly_durations` (source, hour, range of duration), maintained by statement-level triggers on `events` for inserts and deletes.
+  - **Triggers instead of code in the ingestion:** every writer is covered (ingestion, seed, retention cleanup, an operator's `DELETE`), and the counts change in the same transaction, so they are always equal to the events. Integration tests compare them after each kind of change, and a model-based test compares 60 random summaries with plain counting.
+  - The functions are `SECURITY DEFINER`, and the application role may only read the tables.
+  - They lock rows in key order, after the events and before the incidents, in every transaction, so concurrent submissions can't deadlock.
+  - **The percentile stays exact.** 121 ranges (12 per power of ten) find where it lies; the exact values are read from the duration index.
+- **Consequences:** the API contract didn't change. Ingestion didn't become measurably slower (median 80 ms with and 82 ms without the triggers). Submissions of the same source for the same hour wait for each other's commit. Changing the ranges means rebuilding one table in the same migration.
+- **Rejected:** a covering index for failures (Fastest to add; the other two queries stay too slow); a materialized view (stale between refreshes); an approximate percentile such as t-digest (F6 wants exact definitions, and it needs an extension); counting in the application (every other writer would have to remember it).
+
+### D-068: Search indexes that hold every filter
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended
+- **Context:** D-050's indexes find events by one filter. A second filter, and for most people that is their source scope, was checked by reading each event: at 10,000,000 events that took up to 30 s and ended with `504`.
+- **Decision:** the severity, category, endpoint and duration indexes also hold the other filters and the sort keys (`INCLUDE`); the time indexes hold the source and the ID. A page query first finds the IDs of its rows, which the index can do alone, and then reads only those rows. The severity index leaves out Information events, which are most of the data and are listed quickly through the time index. `autovacuum_vacuum_insert_scale_factor` is 0.02 for `events`, so that index-only scans also work for recent events.
+- **Consequences:** every combination that was measured takes at most 290 ms at the median (ARCHITECTURE §6.1), and the database is slightly smaller. D-050's names and column orders stay, so its decision still holds; "an index per filter combination" is still rejected.
+- **Rejected:** showing no total count (the page query had the same problem); a search engine beside PostgreSQL (a second store to secure, back up and clean up).

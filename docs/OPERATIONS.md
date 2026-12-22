@@ -41,6 +41,8 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 | Migration (checkpoint) | What happens | Measured |
 |---|---|---|
 | `EventSearchIndexes` (CP-05) | Adds the stored column `events.duration_sort`, which **rewrites the whole `events` table under an exclusive lock**, then builds three indexes. Ingestion requests and searches wait until it finishes; sources that time out retry, and their retries are stored once (duplicates are safe). | 71 s for 1,000,000 events on the main dev PC (Docker Desktop, 2 CPUs) |
+| `HourlyEventCounts` (CP-10) | Counts all stored events once into two new tables. Ingestion waits until it commits; searches go on. | 69 s for 10,000,000 events, including an index that is now part of the next one |
+| `CoveringSearchIndexes` (CP-10) | Rebuilds six indexes of `events`. **Searches and ingestion wait** until it commits. Needs free disk space of about half the size of `events` with its indexes. | about 4 minutes for 10,000,000 events, index by index |
 
 ### 1.3 Development database (Docker Compose)
 
@@ -161,7 +163,7 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 | `Metrics:CacheSeconds` | `30` | How long a computed summary is reused for the same period, scope and sources (1–3,600). The API refuses to start with another value. |
 
 - Each API instance keeps its own in-memory cache (D-058). A summary can be up to `CacheSeconds` old; its `generatedAt` and `fromCache` say so, and `refresh=true` computes it again.
-- The three aggregates read every event of the period (counts can't stop early). Measured times are in ARCHITECTURE §7.6; Step 10 checks the targets of ARCHITECTURE §11.
+- Whole hours come from hourly counts that triggers on `events` keep exact (D-067), so the time hardly depends on the number of events (measured: ARCHITECTURE §7.6). Never disable these triggers or load events with `session_replication_role = replica`: the counts would no longer match. If it happened, rebuild both tables as the owner, in one transaction that locks `events`, with the two `INSERT … SELECT` statements of the migration `HourlyEventCounts` after emptying them.
 
 ## 5. Retention and cleanup
 

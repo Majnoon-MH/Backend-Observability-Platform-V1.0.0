@@ -21,6 +21,8 @@ The first release: the complete MVP of [Features.md](Features.md). All 22 accept
 - The API doesn't start with an unencrypted database connection unless `Database__RequireTls=false` is set, which the delivered stack does because its database is on an internal network of the same host.
 - **Confirm the retention periods with legal before production:** events 90 days, incidents 400 days, audit records 7 years ([DATA-RETENTION.md](DATA-RETENTION.md)). Nothing is deleted automatically; an operator runs the cleanup script.
 
+- Measured with 10 million events in 30 days on a small machine (2 CPUs, 3 GB): 95% of the searches and 30-day summaries answered within half a second, more than 5,000 events per second received ([ARCHITECTURE.md §11](ARCHITECTURE.md#11-initial-non-functional-targets)).
+
 **Known limits** ([ARCHITECTURE.md §12](ARCHITECTURE.md#12-known-limitations-and-scaling-path))
 
 - One API instance: rate limits and the summary cache are in memory.

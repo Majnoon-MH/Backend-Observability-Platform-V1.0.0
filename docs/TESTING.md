@@ -57,6 +57,7 @@ Shared helpers live in `tests/ObservabilityPlatform.Testing`: data builders, the
   - `IncidentQueriesTests` and `IncidentReviewTests` (`IntegrationTests/Incidents`): every list filter and their combinations, both orders, paging, the scope on every query, details with who changed the status last and the next allowed statuses, the history newest first, an incident's events; a review through the real handler stores the incident, the history row and the audit entry together; a second person with the same version gets `concurrency-conflict` and only one change is kept; a stale version stores nothing; a review resets the counter even when ingestion counted an occurrence after the incident was read.
   - `EventSearchPlanTests.TheSeedsIncidents_AreWhatTheDomainModelBuildsFromItsEvents`: the seed script's incidents match the domain model and link every exception event.
 - In place since Step 7 (`IntegrationTests/Metrics`, `MetricsQueriesTests`): an empty period (zeros, no endpoints, no percentile); counts over exactly the half-open period; the 95th percentile against `percentile_cont`'s definition for one sample, two samples, ties, an outlier and 1,500 random durations; the top failing endpoints (Error and Critical only, ties in byte order, at most 10, events without an endpoint left out); the scope and the chosen sources; the cache (a result reused for the same period and scope, another scope computed apart, `refresh` replacing the entry) and its key.
+- In place since Step 10 (`IntegrationTests/Metrics`): `MetricsQueriesTests` compares 60 random periods, scopes and source choices with counting the events one by one; `HourlyCountTests` compares the hourly counts with the events after submissions with duplicates, concurrent submissions, deletions and the migration of an existing database, and `RetentionCleanupTests` after a cleanup. `EventSearchPlanTests.CombinedFilters_AreCheckedInsideTheIndex` keeps combined filters inside the indexes. Unit: `PercentilePositionTests`.
 
 **Functional**
 - `WebApplicationFactory<Program>` with the real middleware pipeline, real authentication handlers and a real database, connected as the application role (`ConnectionStrings:Platform`), like production. Only the token issuer is swapped for a local test issuer (RSA key) that can mint tokens with any `sub`, `acr` or `amr`, or an expired lifetime.
@@ -195,3 +196,23 @@ powershell -File properties/scripts/seed.ps1 -Days 3 -SkipDays 27    # days 30 t
 - **Searching them:** sign in as `e2e-operator` (all sources) and call `GET /api/v1/events`, for example `?sourceId=0193f000-5eed-7000-8000-000000000002&severity=Critical&from=…`. Their exception events are grouped into incidents, as at ingestion.
 - **Removing them:** `docker compose -f properties/docker/compose.yaml down -v` resets the whole local database. The rows are ordinary test data and never leave the local volume.
 - The integration plan tests run the same SQL file (60,000 events), so a change to it is checked by `TheSeed_StoresWhatThePlatformWouldStore`.
+
+## 9. Performance check
+
+`properties/scripts/performance.ps1` measures a running, seeded Compose stack over HTTP against the targets of [ARCHITECTURE §11](ARCHITECTURE.md#11-initial-non-functional-targets): batches of 500 events, every kind of search, the incident list and the summary. It prints the median, the p95 and the slowest of each and writes `artifacts/performance/results.json`. It isn't part of CI: the numbers depend on the machine, and the seed takes long.
+
+Run it before a release that changes a query, an index or ingestion. Use a stack of its own, so the everyday database stays small:
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'observability-perf'                       # another stack and volume, same ports: stop the everyday one first
+27, 24, 21, 18, 15, 12, 9, 6, 3, 0 | ForEach-Object {                  # 10 million events in time order, 3 to 4 minutes each, 8 GB
+    powershell -File properties/scripts/seed.ps1 -Events 1000000 -Days 3 -SkipDays $_ -RandomSeed (0.1 + $_ / 100)
+}
+powershell -File properties/scripts/performance.ps1 -Batches 200
+docker compose -f properties/docker/compose.yaml down -v               # deletes this stack's data
+Remove-Item Env:COMPOSE_PROJECT_NAME
+```
+
+- **Use realistic amounts.** One million events hid two problems that ten million showed at once (IS-048, IS-049).
+- The script asks for all sources. Also try filters combined with `sourceId`: that is what people with limited access send.
+- The first request after a restart is much slower than the next ones; the slowest value shows it.

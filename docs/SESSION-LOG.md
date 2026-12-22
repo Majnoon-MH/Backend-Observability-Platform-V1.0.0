@@ -14,6 +14,30 @@ Template:
 
 ---
 
+## 2026-12-22: Session 9 · PC MEH-D · Step 10 → CP-10, `v1.0.0` · branch step/10-release
+
+**Done**
+- **Contract:** `docs/api/openapi.json` published and frozen as `v1` (D-066); a test fails on any difference.
+- **Production stack** for one Linux VM (D-065, resolves P-003): Traefik with HTTPS, Keycloak, PostgreSQL, backup script, realm script. Rehearsed with the documented commands, which found two defects (IS-045, IS-046).
+- **Performance with 10 million events:** the 30-day summary and some combined searches timed out (IS-048, IS-049). Fixed with hourly counts kept by triggers (D-067) and indexes that hold every filter (D-068); every target is met. `performance.ps1` repeats the measurement (TESTING §9).
+- **Release:** CHANGELOG, operations guide, a test that every acceptance outcome names existing tests. The last full run exposed a test that passed or failed by chance, now fixed (IS-051).
+- The laptop restarted once; nothing was lost.
+
+**State at end:** see CP-10 in the ROADMAP: every tier green, every gate met; merged and tagged `cp-10` and `v1.0.0` locally.
+
+**Next:** the user's choice (ROADMAP "Next action").
+
+**Open questions for the user** (none blocks anything that is done)
+1. Retention periods (events 90 days, incidents 400 days, audit 7 years): confirm them with legal before production (D-062).
+2. Disk space: Docker's disk image on D: grew by about 13 GB during the 10-million test and doesn't shrink by itself. Compact it with Docker stopped (Recommended · Cleanest), or leave it, because Docker reuses the space (Fastest).
+3. Docker Desktop: start it at sign-in (Recommended · Fastest) or by hand (IS-028).
+4. Windows port reservations: the permanent fix needs an administrator command (IS-007).
+5. Docker's limit of 2 CPUs: 4 in `.wslconfig` would speed up the tests (Recommended · Fastest).
+6. P-006 and P-007 belong to the front-end (DECISIONS).
+7. D-030 to D-068 were decided by Claude: look through the summary table in DECISIONS and object where needed.
+
+---
+
 ## 2026-12-22: Session 8 · PC MEH-D · Step 9 → CP-09 · branch step/09-hardening
 
 **Done**

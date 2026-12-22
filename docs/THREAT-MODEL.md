@@ -91,7 +91,7 @@ Tests are in the functional tier unless another is named.
 | E1 | An administrator gives themselves more rights | Nobody changes themselves; only a SuperAdministrator changes administrators | `UserAdministrationTests` |
 | E2 | A disabled person keeps working with a valid token | The status is checked on every request | `UserAdministrationTests`, E2E `AccessAdministrationWorkflowTests` |
 | E3 | Everyone loses access, or one account can never be removed | One active SuperAdministrator always stays, also when two people act at once | Integration `UserAdministrationTests` |
-| E4 | A bug in the API gives an attacker the database | The application role may only read and write rows, not change the schema or delete history | Integration `ApplicationRoleTests` |
+| E4 | A bug in the API gives an attacker the database | The application role may only read and write rows, not change the schema or delete history. The two trigger functions that run as the owner take no input, fix their `search_path` and only maintain counts (D-067) | Integration `ApplicationRoleTests` |
 | E5 | A break-in through the container | Minimal image without a shell, not running as root | `properties/docker/Dockerfile` |
 | E6 | Keycloak's admin console is reachable from the internet | The production proxy lets only `ADMIN_NETWORKS` reach it and the `master` realm; encoded separators in paths are refused, so no path slips past that rule (D-065) | Unit `ProductionStackTests`, rehearsal (ROADMAP CP-10) |
 
