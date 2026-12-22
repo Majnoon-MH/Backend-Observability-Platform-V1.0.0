@@ -26,18 +26,11 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
         var counted = await CappedCountAsync(matching, cancellationToken);
         var totalCount = Math.Min(counted, EventSearchResponse.MaxTotalCount);
 
-        // Longest first, events without a duration last: the stored sort key matches its index (D-050).
-        var ordered = criteria.Sort == EventSort.Longest
-            ? matching
-                .OrderByDescending(occurrence => EF.Property<double>(occurrence, EventConfiguration.DurationSort))
-                .ThenByDescending(occurrence => occurrence.OccurredAt)
-                .ThenByDescending(occurrence => occurrence.Id)
-            : NewestFirst(matching);
         var page = criteria.Page;
 
         return new EventSearchResponse(
             new Period(criteria.Period.From, criteria.Period.To),
-            await ListPageAsync(dbContext, ordered, page, cancellationToken),
+            await ListPageAsync(dbContext, matching, criteria.Sort, page, cancellationToken),
             page.Page,
             page.PageSize,
             totalCount,
@@ -64,16 +57,15 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
     internal static Task<long> CappedCountAsync(IQueryable<DomainEvent> matching, CancellationToken cancellationToken) =>
         matching.Take(EventSearchResponse.MaxTotalCount + 1).LongCountAsync(cancellationToken);
 
-    internal static IOrderedQueryable<DomainEvent> NewestFirst(IQueryable<DomainEvent> events) =>
-        events.OrderByDescending(occurrence => occurrence.OccurredAt).ThenByDescending(occurrence => occurrence.Id);
-
-    /// <summary>One page of <paramref name="ordered"/> as list items: only the columns a list shows, never stack traces or attributes.</summary>
+    /// <summary>
+    /// One page of the matching events as list items: only the columns a list shows, never stack traces or attributes.
+    /// The inner query finds the page's IDs, which the search indexes can do alone (D-068); only those events are read.
+    /// </summary>
     internal static async Task<List<EventListItem>> ListPageAsync(
-        PlatformDbContext dbContext, IOrderedQueryable<DomainEvent> ordered, PageRequest page, CancellationToken cancellationToken)
+        PlatformDbContext dbContext, IQueryable<DomainEvent> matching, EventSort sort, PageRequest page, CancellationToken cancellationToken)
     {
-        var rows = await ordered
-            .Skip(page.Skip)
-            .Take(page.PageSize)
+        var ids = Ordered(matching, sort).Skip(page.Skip).Take(page.PageSize).Select(occurrence => occurrence.Id);
+        var rows = await Ordered(dbContext.Events.AsNoTracking().Where(occurrence => ids.Contains(occurrence.Id)), sort)
             .Select(occurrence => new
             {
                 occurrence.Id,
@@ -116,6 +108,15 @@ internal sealed class EventQueries(PlatformDbContext dbContext) : IEventQueries
             row.ExceptionType,
             row.RedactionCount))];
     }
+
+    /// <summary>Newest first, or longest first with the events without a duration last (the stored sort key, D-050).</summary>
+    private static IOrderedQueryable<DomainEvent> Ordered(IQueryable<DomainEvent> events, EventSort sort) =>
+        sort == EventSort.Longest
+            ? events
+                .OrderByDescending(occurrence => EF.Property<double>(occurrence, EventConfiguration.DurationSort))
+                .ThenByDescending(occurrence => occurrence.OccurredAt)
+                .ThenByDescending(occurrence => occurrence.Id)
+            : events.OrderByDescending(occurrence => occurrence.OccurredAt).ThenByDescending(occurrence => occurrence.Id);
 
     /// <summary>The scope, the period and every filter that was given; several values of one filter match any of them.</summary>
     private IQueryable<DomainEvent> Matching(EventSearchCriteria criteria, SourceScope scope)

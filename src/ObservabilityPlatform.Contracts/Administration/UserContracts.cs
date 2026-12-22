@@ -60,7 +60,7 @@ public sealed record UserDetails(
 public sealed record SetUserRolesRequest(IReadOnlyList<string>? Roles);
 
 /// <summary>
-/// The body of <c>PUT /api/v1/admin/users/{id}/source-access</c>: every source, or exactly <see cref="SourceIds"/>
+/// The body of <c>PUT /api/v1/admin/users/{id}/source-access</c>: every source, or exactly <c>sourceIds</c>
 /// (an empty list means none).
 /// </summary>
 public sealed record SetUserSourceAccessRequest(bool? AllSources, IReadOnlyList<Guid>? SourceIds);

@@ -80,6 +80,10 @@ Every technical and product decision for this project is recorded here, so that 
 | D-062 | Data retention and controlled cleanup | Events 90 days, incidents 400 days after last seen, audit and security records 7 years (resolves P-001); a manual, audited cleanup script run by the database owner, a rehearsal by default, with legal holds; nothing is deleted automatically | Recommended · Cleanest | Claude | Accepted |
 | D-063 | Security hardening | Rate limit per person on every endpoint for people; 30 s request timeout (`504 timeout`); forwarded headers only from configured proxies; HSTS; required database TLS unless switched off; weekly dependency check; STRIDE threat model | Recommended · Cleanest | Claude | Accepted |
 | D-064 | Mutation testing | Stryker.NET 5.2 on `Domain` and `Application` with the unit tests, score at least 80%, through `mutation.ps1`; weekly in CI, not on every push | Recommended · Fastest | Claude | Accepted |
+| D-065 | Production hosting | Docker Compose on one Linux VM: Traefik (TLS, the only published service, a limit per client address), API, Keycloak, PostgreSQL 18; schema applied by script; daily backups (resolves P-003) | Recommended · Fastest | Claude | Accepted |
+| D-066 | Published API contract | `docs/api/openapi.json` is the frozen `v1`; a test fails when the API serves anything else; schemas and failures are described exactly | Recommended · Cleanest | Claude | Accepted |
+| D-067 | Hourly counts for the summary | Two small tables of counts per source and hour, kept exact by triggers on `events`; the 95th percentile stays exact through a histogram and the duration index (D-018's scaling path) | Recommended · Cleanest | Claude | Accepted |
+| D-068 | Search indexes that hold every filter | The filter and time indexes include the other filters and the sort keys; a page is found by its IDs first; no index for Information; more frequent vacuum of new events | Recommended | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -87,7 +91,7 @@ Every technical and product decision for this project is recorded here, so that 
 |---|---|---|---|
 | ~~P-001~~ | ~~Retention periods for events, incidents, audit and security records~~ | Resolved by D-062 | 90 days / 400 days after last seen / 7 years (Recommended). The user can still overrule it; confirm with legal before production |
 | ~~P-002~~ | ~~Should Auditors see full exception details (stack traces)?~~ | Resolved by D-036 | No (least privilege); the user can still overrule it |
-| P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
+| ~~P-003~~ | ~~Production hosting target~~ | Resolved by D-065 | Docker Compose on one Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work) stays possible: the API is one stateless container |
 | ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
 | ~~P-005~~ | ~~Show Keycloak sign-in failures inside the platform's security view?~~ | Resolved by D-059 | They stay in Keycloak for the MVP; pulling them in through the Keycloak Admin API (Cleanest) can follow in Phase 2 |
 | P-006 | Browser token handling for the future front-end | Hand-off / P1 | Backend-for-Frontend with cookies, so tokens never reach browser JavaScript (Recommended · Cleanest). Front-end in the browser using PKCE with tokens kept in memory (Fastest). |
@@ -203,7 +207,7 @@ Every technical and product decision for this project is recorded here, so that 
 ### D-018: Summary metrics computed on demand, cached briefly
 - **Status:** Accepted · **By:** Claude · **Labels:** Recommended · Fastest
 - **Decision:** `GET /api/v1/metrics/summary` runs SQL aggregates: counts by severity, the top 10 endpoints by error count (Error + Critical), and `percentile_cont(0.95)` over request durations plus the sample size. Results are cached with `HybridCache` for a short TTL, keyed by period and source scope. `refresh=true` bypasses the cache. Every response echoes the exact period, `generatedAt`, and whether it came from the cache.
-- **Scaling path:** Hourly rollup tables when uncached latency exceeds the targets.
+- **Scaling path:** Hourly rollup tables when uncached latency exceeds the targets. *Taken in Step 10: D-067.*
 
 ### D-019: Offset pagination
 - **Status:** Accepted · **By:** Claude · **Labels:** Fastest
@@ -434,7 +438,7 @@ Every technical and product decision for this project is recorded here, so that 
 
 ### D-058: Summary cache
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-20 (Step 7) · **Labels:** Recommended · Fastest
-- **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements).
+- **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements). *Since Step 10 the whole hours come from hourly counts (D-067), and `work_mem` is no longer changed.*
 - **Consequences:** each API instance has its own cache (D-018's scaling path: a distributed L2 later). Cached numbers can be up to `CacheSeconds` old, which the answer says.
 - **Rejected:** caching per person (two people with the same scope would compute the same numbers twice); no cache (every page view would run three aggregates over up to 30 days).
 
@@ -488,3 +492,40 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 9) · **Labels:** Recommended · Fastest
 - **Decision:** `mutation.ps1` runs Stryker.NET on `Domain` and `Application` with the unit tests and fails below 80%. All mutators count, message texts included. It runs weekly in CI and before a checkpoint that changes these projects, not on every push, because it takes minutes per project.
 - **Rejected:** mutating `Infrastructure` and `Api` too (their proofs are integration and functional tests; each mutant would need PostgreSQL, which takes hours); ignoring string mutations (a better score without better tests).
+
+### D-065: Production hosting (resolves P-003)
+- **Status:** Accepted · **By:** Claude (the user's standing instruction) · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Fastest
+- **Decision:** `properties/docker/production/` is a complete stack for one Linux VM: Traefik, the API, Keycloak and PostgreSQL 18.
+  - Only the proxy publishes ports. PostgreSQL is on an internal network, so the connection to it stays without TLS (D-063 allows that only on the same host).
+  - **Traefik** ends TLS (certificates from Let's Encrypt or from files), redirects HTTP, limits requests per client address (100 per second, burst 200) and lets only `ADMIN_NETWORKS` reach Keycloak's admin console and `master` realm. It refuses encoded separators in paths and drops header names that imitate the forwarded ones.
+  - The proxy has a fixed address, the only one whose `X-Forwarded-*` the API and Keycloak believe.
+  - `production-realm.ps1` derives Keycloak's realm from the development one, without its users, test client, localhost addresses and reusable codes, so the sign-in rules exist once.
+  - The schema is applied by the idempotent script as the owner; the API never gets the owner's password.
+  - `backup.sh` dumps both databases daily and keeps at most 35 days, matching DATA-RETENTION.
+- **Consequences:** one server is one point of failure: when it is lost, the platform is down until a restore, and events since the last backup are gone. The API is stateless, so a second one, a managed PostgreSQL or Kubernetes can follow without changing it (ARCHITECTURE §12).
+- **Rejected:** Kubernetes (Cleanest at large scale; far more to operate for one small service); Caddy (simpler, but it has no built-in limit per client address, which THREAT-MODEL §3 leaves to the proxy); nginx (needs a separate tool for certificates).
+
+### D-066: Published API contract
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Cleanest
+- **Decision:** `docs/api/openapi.json` is the contract, frozen as `v1` at CP-10. `OpenApiContractTests` compares it with what the API serves (without `servers`), so a change can't be made by accident; `openapi.ps1` publishes an intended one, together with a row in hand-off §13. Additions are allowed in `v1`; removing or changing something needs a new version.
+  - The document says what the API sends: numbers are numbers (not "number or string", ASP.NET Core's default), enums are typed strings, errors have `code`, `traceId` and `correlationId`, and every operation lists the failures that come from the shared pipeline (`401`, `403`, `429`, `504`).
+- **Consequences:** the front-end can generate its types from the file without running the backend.
+- **Rejected:** publishing at build time (a build that rewrites a tracked file hides changes instead of showing them); hand-written OpenAPI (drifts).
+
+### D-067: Hourly counts for the summary
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Cleanest
+- **Context:** at 10,000,000 events in 30 days the summary took more than a minute and ended with `504`. One of its three queries, answered from an index alone, still took 24 s: 1.2 s of work and the rest waiting for 570 MB from the disk. No index can fix that, because every event has to be read.
+- **Decision:** `event_hourly_counts` (source, hour, severity, failing endpoint) and `event_hourly_durations` (source, hour, range of duration), maintained by statement-level triggers on `events` for inserts and deletes.
+  - **Triggers instead of code in the ingestion:** every writer is covered (ingestion, seed, retention cleanup, an operator's `DELETE`), and the counts change in the same transaction, so they are always equal to the events. Integration tests compare them after each kind of change, and a model-based test compares 60 random summaries with plain counting.
+  - The functions are `SECURITY DEFINER`, and the application role may only read the tables.
+  - They lock rows in key order, after the events and before the incidents, in every transaction, so concurrent submissions can't deadlock.
+  - **The percentile stays exact.** 121 ranges (12 per power of ten) find where it lies; the exact values are read from the duration index.
+- **Consequences:** the API contract didn't change. Ingestion didn't become measurably slower (median 80 ms with and 82 ms without the triggers). Submissions of the same source for the same hour wait for each other's commit. Changing the ranges means rebuilding one table in the same migration.
+- **Rejected:** a covering index for failures (Fastest to add; the other two queries stay too slow); a materialized view (stale between refreshes); an approximate percentile such as t-digest (F6 wants exact definitions, and it needs an extension); counting in the application (every other writer would have to remember it).
+
+### D-068: Search indexes that hold every filter
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended
+- **Context:** D-050's indexes find events by one filter. A second filter, and for most people that is their source scope, was checked by reading each event: at 10,000,000 events that took up to 30 s and ended with `504`.
+- **Decision:** the severity, category, endpoint and duration indexes also hold the other filters and the sort keys (`INCLUDE`); the time indexes hold the source and the ID. A page query first finds the IDs of its rows, which the index can do alone, and then reads only those rows. The severity index leaves out Information events, which are most of the data and are listed quickly through the time index. `autovacuum_vacuum_insert_scale_factor` is 0.02 for `events`, so that index-only scans also work for recent events.
+- **Consequences:** every combination that was measured takes at most 290 ms at the median (ARCHITECTURE §6.1), and the database is slightly smaller. D-050's names and column orders stay, so its decision still holds; "an index per filter combination" is still rejected.
+- **Rejected:** showing no total count (the page query had the same problem); a search engine beside PostgreSQL (a second store to secure, back up and clean up).

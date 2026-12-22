@@ -33,8 +33,8 @@ public sealed record AuditActorItem(string Type, string? Id, string? Display);
 public sealed record AuditTargetItem(string Type, string? Id);
 
 /// <summary>
-/// One audit entry (spec F8, S9). <see cref="Before"/> and <see cref="After"/> are the recorded snapshots (never
-/// secrets); security failures carry <see cref="OccurrenceCount"/> because they are counted per minute.
+/// One audit entry (spec F8, S9). <c>before</c> and <c>after</c> are the recorded snapshots (never
+/// secrets); security failures carry <c>occurrenceCount</c> because they are counted per minute.
 /// </summary>
 public sealed record AuditEntryItem(
     Guid Id,

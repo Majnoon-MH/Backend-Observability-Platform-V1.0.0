@@ -50,16 +50,11 @@ public sealed partial class PolicyDocumentTests
     [Fact]
     public void EveryProofInTheThreatModel_IsATestThatExists()
     {
-        var existing = Directory.EnumerateDirectories(RepositoryRoot.Combine("tests"))
-            .SelectMany(project => Directory.EnumerateDirectories(project).Where(folder => Path.GetFileName(folder) is not ("bin" or "obj")))
-            .SelectMany(folder => Directory.EnumerateFiles(folder, "*Tests.cs", SearchOption.AllDirectories))
-            .Select(Path.GetFileNameWithoutExtension)
-            .ToHashSet(StringComparer.Ordinal);
         var named = TestName().Matches(File.ReadAllText(RepositoryRoot.Combine("docs", "THREAT-MODEL.md")))
             .Select(match => match.Groups["name"].Value).Distinct().ToList();
 
         named.Count.ShouldBeGreaterThan(15);
-        named.Where(name => !existing.Contains(name)).ShouldBeEmpty();
+        named.Where(name => !TestSources.HasClass(name)).ShouldBeEmpty();
     }
 
     private static List<string> Tables()

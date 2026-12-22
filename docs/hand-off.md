@@ -1,8 +1,8 @@
 # Front-end Hand-off: Backend Observability & Operations Platform
 
 > **Audience:** the agent or developer building the web dashboard (spec P1) against this backend.
-> **Backend status:** under construction. Check [ROADMAP.md](ROADMAP.md) → "▶ Current position" to see what exists today. Anything marked *planned* below may still change.
-> **Source of truth, in order:** (1) the live OpenAPI document of a running backend that has reached the relevant checkpoint, (2) this file, (3) [ARCHITECTURE.md](ARCHITECTURE.md). If they disagree, the higher one wins. Report the mismatch in §14.
+> **Backend status:** the MVP is complete (`v1.0.0`, CP-10). Every endpoint below is real and tested, and the contract is frozen as `v1`.
+> **Source of truth, in order:** (1) [`docs/api/openapi.json`](api/openapi.json), which a test keeps equal to what the API serves, (2) this file, (3) [ARCHITECTURE.md](ARCHITECTURE.md). If they disagree, the higher one wins. Report the mismatch in §14.
 
 ---
 
@@ -46,10 +46,10 @@ Reporting applications (sources) are **not people**. They never sign in to the U
 | **CP-05** ✅ | **Events** list, filters and details | **Reached 2026-12-20.** Real data from the seed script (§11) |
 | **CP-06** ✅ | **Incidents** list, details, related events, status changes and history | **Reached 2026-12-20.** The seed script creates incidents too (§11) |
 | **CP-07** ✅ | **Overview** summary metrics | **Reached 2026-12-20** |
-| **CP-08** | **Users** administration, **audit** log, **security activity** | |
-| **CP-10** | Contract frozen as `v1` (OpenAPI snapshot published in `docs/api/`) | Breaking changes after this need a new version |
+| **CP-08** ✅ | **Users** administration, **audit** log, **security activity** | **Reached 2026-12-22** |
+| **CP-10** ✅ | Contract frozen as `v1`: [`docs/api/openapi.json`](api/openapi.json) | **Reached 2026-12-22.** `v1` may gain endpoints and optional fields; anything else needs a new version |
 
-Before a checkpoint is reached, build that area against **mocks** that follow the sketches in §10, then switch to types generated from the OpenAPI document.
+Generate your types from `docs/api/openapi.json` (no running backend needed), for example with `openapi-typescript`. Ignore fields you don't know, because `v1` may add some.
 
 ## 4. Decisions that affect the front-end
 
@@ -103,6 +103,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | Paging | `?page=1&pageSize=50` (max 200; `page × pageSize ≤ 10,000`) returns `{ items, page, pageSize, totalCount, totalPages }`. Event search also returns `totalCountCapped`: when `true`, more than 10,000 events match; show "10,000+" |
 | Errors | RFC 9457 ProblemDetails: `type` (`urn:observability:problem:<code>`), **`code`**, `title`, `status`, `detail`, `traceId`, `correlationId`, and `errors: { field: [messages] }` for validation |
 | Correlation | Every response carries `X-Correlation-ID`. Show `traceId` and `correlationId` on error screens ("quote this to support") |
+| Contract | [`docs/api/openapi.json`](api/openapi.json), frozen as `v1` since CP-10. `x-required-permission` and `x-requires-mfa` on each operation say who may call it |
 | Rate limits | 10 requests per second per person, bursts of up to 40, over all endpoints together (since CP-09). Beyond that `429` with `Retry-After` (seconds). Back off; don't retry in a loop |
 | Duration | A request that takes longer than 30 s is cancelled and gets `504` with `timeout` (since CP-09) |
 | Body size | At most 64 KiB per request (`413 payload-too-large`); only ingestion accepts more |
@@ -386,6 +387,8 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-20 | CP-07 | **Summary metrics are real:** `GET /api/v1/metrics/summary` (§8, rules in §9, payload in §10; D-057, D-058). As sketched, plus: the default period ends at the next whole minute; `sourceId` narrows the summary to some of your sources; `refresh=true` recomputes; `p95Ms` is `null` without durations; ties among failing endpoints are ordered by name, byte by byte. |
 | 2026-12-22 | CP-08 | **User administration, audit and security views are real:** `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable`, `…/enable`, `GET /audit` and `GET /security/activity` (§8; rules in §9; payloads in §10; D-059 to D-061). Every planned MVP endpoint now exists. New dev user `e2e-newcomer` without any roles (§11), to try giving someone access; **recreate the local volume once** so that Keycloak imports it. |
 | 2026-12-22 | CP-09 | **Hardening (D-062, D-063):** new error code `timeout` (504, §6); people are rate-limited too (§6), so load a page's data in few requests and don't poll faster than every few seconds; new audit action `retention.cleanup` (category `Administration`, actor `System`, no target; `after` has the removed counts); `security.rate_limited` can now name a person. CORS allows `GET`, `POST` and `PUT` only, which is every method the API has. No other endpoint changed. |
+
+| 2026-12-22 | CP-10 | **Contract frozen as `v1` and published:** [`docs/api/openapi.json`](api/openapi.json) (D-066). No endpoint behaves differently, but the document is now exact: numbers are only numbers (they were "number or string"), enums are typed strings, error bodies include `code`, `traceId` and `correlationId`, and every operation lists `401`, `403`, `429` and `504` where they apply. In production a proxy stands in front of the API: its own `429` (more than 100 requests per second from one address) and `404` (unknown paths) have a plain-text body instead of ProblemDetails, so don't assume JSON in every error. |
 
 ## 14. Open requests (front-end → backend)
 

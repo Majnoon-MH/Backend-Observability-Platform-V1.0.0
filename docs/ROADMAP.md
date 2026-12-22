@@ -12,10 +12,10 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 10, Release readiness (⬜ starting) |
-| **Branch** | `step/10-release` (from `main` after CP-09) |
-| **Last checkpoint** | CP-09 (2026-12-22, tag `cp-09`, local only) |
-| **Next action** | Step 10's tasks below, with P-003's Recommended answer (Docker Compose on one Linux VM behind a TLS reverse proxy). The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4, 6, 7 and 8): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031; unit tests can run next to it). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Step** | All steps done: the MVP is complete (`v1.0.0`) |
+| **Branch** | `main` |
+| **Last checkpoint** | CP-10 (2026-12-22, tags `cp-10` and `v1.0.0`, local only) |
+| **Next action** | Nothing is in progress. The user decides what comes next: push to GitHub (D-028), a production server (OPERATIONS §6, after the legal check of the retention periods), the front-end from [hand-off.md](hand-off.md), or a Phase 2 item below. For any new work: a new `step/NN-name` branch, and the `v1` contract only grows (D-066). Docker must be running for the integration, functional and E2E tiers (IS-028); build the API image before E2E (IS-020), and run one Docker-heavy job at a time (IS-031). |
 | **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081. On a PC whose Compose volume predates CP-03, recreate it once (README step 5); for the new dev user `e2e-newcomer` (CP-08) too. |
 
 ---
@@ -34,7 +34,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ✅ | CP-07 |
 | 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ✅ | CP-08 |
 | 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ✅ | CP-09 |
-| 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ⬜ | CP-10 = **MVP ready** |
+| 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ✅ | CP-10 = **MVP ready** |
 
 **Front-end (P1, separate agent).** It can start after **CP-00** from `hand-off.md` (planned contract, with mock data). Real integration unlocks step by step: **CP-03** sign-in, `/me` and source admin; **CP-05** events; **CP-06** incidents; **CP-07** metrics; **CP-08** users, audit and security.
 
@@ -305,22 +305,26 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 
 ## Step 10: Release readiness (MVP acceptance)
 
-**Branch:** `step/10-release` · **Spec:** §11 · **Acceptance:** all of AC-01 … AC-22 · **Pending decision:** P-003
+**Branch:** `step/10-release` · **Spec:** §11 · **Acceptance:** all of AC-01 … AC-22 · **Decisions:** D-065 to D-068
 
 **Tasks**
-- [ ] E2E suite covers Workflows A–E end to end on the containerized stack
-- [ ] Smoke suite and `properties/scripts/smoke.ps1` runnable against any environment
-- [ ] Acceptance traceability matrix in TESTING.md §7 complete: every AC has a passing test
-- [ ] OpenAPI contract snapshot test (protects the front-end contract); `docs/api/openapi.json` published
-- [ ] `docs/OPERATIONS.md` (database roles and migrations written in Step 2): deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests
-- [ ] Baseline performance check against the ARCHITECTURE §11 targets (results recorded, not assumed); for the summary at 10M events, decide between a covering index for failures and hourly rollups (ARCHITECTURE §7.6, measured in Step 7)
-- [ ] Final coverage report, release notes, tag `v1.0.0`
+- [x] E2E suite covers Workflows A–E end to end on the containerized stack
+- [x] Smoke suite and `properties/scripts/smoke.ps1` runnable against any environment (also run against the production stack over HTTPS)
+- [x] Acceptance traceability matrix in TESTING.md §7 complete: every AC has a passing test (`AcceptanceTraceabilityTests` checks that each named test exists)
+- [x] OpenAPI contract snapshot test (protects the front-end contract); `docs/api/openapi.json` published (D-066)
+- [x] `docs/OPERATIONS.md`: deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an admin, run smoke tests; a production stack for one Linux VM (D-065, resolves P-003), rehearsed with the documented commands
+- [x] Performance check against the ARCHITECTURE §11 targets with 10,000,000 events: every target met, after hourly counts for the summary (D-067) and indexes that hold every filter (D-068)
+- [x] Final coverage report, release notes ([CHANGELOG.md](CHANGELOG.md)), tag `v1.0.0`
 
-**Checkpoint CP-10 (MVP functionally ready)**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-10 (MVP functionally ready)**: ✅ reached
+- Date: 2026-12-22 · Tags: `cp-10`, `v1.0.0` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,405/1,405 · integration 187/187 · functional 463/463 · e2e 33/33 · smoke 7/7 against the Compose stack · no package with a known vulnerability.
+- Coverage: overall line 99.90% / branch 98.00% · critical Domain 100.00% / 99.66% · Ingestion 100.00% / 98.35% · Incidents 100.00% / 98.77% · Identity and access 99.90% / 96.49% · Audit writer 99.76% / 98.91% (gates 85/80, critical 95/90). Mutation scores are those of CP-09: Domain and Application didn't change.
+- Acceptance: AC-01 to AC-22 each have passing tests (TESTING §7).
+- Production stack (D-065), rehearsed on this PC with a private certificate authority and then removed: schema script, HTTPS, first administrator, smoke tests over HTTPS (5 passed, 2 skipped because they need credentials), limits per client, backup and restore. It hasn't run on a real server yet.
+- Performance with 10,000,000 events within 30 days: every target of ARCHITECTURE §11 met. Before D-067 and D-068 the 30-day summary and some combined searches ended with `504`.
+- Upgrade: the everyday Compose database (1,002,019 events) took both new migrations at start, and its hourly counts equal its events.
+- Notes: D-065 (resolves P-003) to D-068 were decided by Claude (the user's standing instruction). IS-045 to IS-051 logged, all fixed.
 
 ---
 

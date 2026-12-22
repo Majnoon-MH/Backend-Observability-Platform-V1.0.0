@@ -1,0 +1,164 @@
+# Production on one Linux VM (D-065): Traefik (TLS) -> API and Keycloak -> PostgreSQL 18.
+# Every step is in docs/OPERATIONS.md, section 6. Settings and passwords come from .env beside this file
+# (copy .env.example); Compose refuses to start while a required one is missing.
+#
+# Only the proxy is published. PostgreSQL sits on a network without a way out, and only this stack can reach it.
+
+name: observability-production
+
+x-hardening: &hardening
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 20m, max-file: "10" }
+
+services:
+  proxy:
+    <<: *hardening
+    image: traefik:v3.7
+    command:
+      - --global.checkNewVersion=false
+      - --global.sendAnonymousUsage=false
+      - --log.level=WARN
+      # Access logs stay off: they would keep search terms and client addresses.
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=:${HTTPS_PORT:-443}
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=60s
+      # Headers such as X_Forwarded_For never pass as look-alikes of the ones the proxy sets.
+      - --global.aliasHeadersStrategy=delete
+      # An encoded separator could reach another path than the one the routes checked; no address here needs one.
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedSlash=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedBackSlash=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedNullCharacter=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedSemicolon=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedPercent=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedQuestionMark=false
+      - --entryPoints.websecure.http.encodedCharacters.allowEncodedHash=false
+      - --providers.file.filename=/etc/traefik/dynamic.yaml
+      - --certificatesResolvers.letsencrypt.acme.email=${ACME_EMAIL:-}
+      - --certificatesResolvers.letsencrypt.acme.storage=/acme/acme.json
+      - --certificatesResolvers.letsencrypt.acme.tlsChallenge=true
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env}
+      IDENTITY_HOST: ${IDENTITY_HOST:?Set IDENTITY_HOST in .env}
+      ADMIN_NETWORKS: ${ADMIN_NETWORKS:-127.0.0.1/32}
+      TLS_SOURCE: ${TLS_SOURCE:-letsencrypt}
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    volumes:
+      - ./traefik/dynamic.yaml:/etc/traefik/dynamic.yaml:ro
+      - ./certs:/certs:ro
+      - acme:/acme
+    ports:
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      - "${BIND_ADDRESS:-0.0.0.0}:${HTTPS_PORT:-443}:443"
+    networks:
+      edge:
+        # Fixed, because the API and Keycloak believe X-Forwarded-* only from this address.
+        ipv4_address: 172.30.90.2
+        # Inside the stack the public names lead here too, so the API reads Keycloak's keys over HTTPS like everyone else.
+        aliases: ["${PUBLIC_HOST}", "${IDENTITY_HOST}"]
+
+  api:
+    <<: *hardening
+    image: ${API_IMAGE:?Set API_IMAGE in .env, for example registry.example.com/observability-platform-api:1.0.0}
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      AllowedHosts: ${PUBLIC_HOST}
+      ConnectionStrings__Platform: Host=postgres;Port=5432;Database=observability;Username=observability_app;Password=${PLATFORM_APP_DB_PASSWORD:?Set PLATFORM_APP_DB_PASSWORD in .env}
+      # The database is on this machine's internal "data" network only (D-063). A database elsewhere needs TLS.
+      Database__RequireTls: "false"
+      Authentication__Authority: https://${IDENTITY_HOST}/realms/observability
+      ReverseProxy__KnownProxies__0: 172.30.90.2
+      Cors__AllowedOrigins__0: ${WEB_ORIGIN:?Set WEB_ORIGIN in .env}
+      Bootstrap__SuperAdministratorSubject: ${SUPER_ADMINISTRATOR_SUBJECT:-}
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp"]
+    networks: [edge, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak:
+    <<: *hardening
+    image: quay.io/keycloak/keycloak:26.8
+    command: ["start", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN in .env}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Set KEYCLOAK_DB_PASSWORD in .env}
+      KC_HOSTNAME: https://${IDENTITY_HOST}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: 172.30.90.2
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: ${KEYCLOAK_HEAP:--Xms256m -Xmx768m}
+    cap_drop: [ALL]
+    volumes:
+      # Imported once, when the realm doesn't exist yet. properties/scripts/production-realm.ps1 writes it.
+      - ./realm/realm-observability.json:/opt/keycloak/data/import/realm-observability.json:ro
+    networks: [edge, data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      # The image has bash but no curl: ask the management port directly.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  postgres:
+    <<: *hardening
+    image: postgres:18-alpine
+    command:
+      - postgres
+      # Keeps a record of schema changes, which only the owner can make (OPERATIONS section 1.1).
+      - -c
+      - log_statement=ddl
+      - -c
+      - shared_buffers=${POSTGRES_SHARED_BUFFERS:-1GB}
+      - -c
+      - max_wal_size=4GB
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      # Read by ../postgres/init/01-create-databases.sh on the first start only (a new volume).
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?Set PLATFORM_DB_PASSWORD in .env}
+      PLATFORM_APP_DB_PASSWORD: ${PLATFORM_APP_DB_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    shm_size: 256mb
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ../postgres/init:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.90.0/24
+          # Automatic addresses come from the upper half, so no service that starts first takes the proxy's address.
+          ip_range: 172.30.90.128/25
+          gateway: 172.30.90.1
+  data:
+    internal: true
+
+volumes:
+  acme:
+  postgres-data:

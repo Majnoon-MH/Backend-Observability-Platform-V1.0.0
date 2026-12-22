@@ -1,0 +1,10 @@
+# Added when TLS_SOURCE=file and the certificate comes from a private CA (docs/OPERATIONS.md, section 6.3):
+#   docker compose -f compose.yaml -f compose.private-ca.yaml ...
+# The API reads Keycloak's signing keys over HTTPS, so it must trust that CA: certs/ca.pem.
+
+services:
+  api:
+    environment:
+      SSL_CERT_FILE: /certs/ca.pem
+    volumes:
+      - ./certs/ca.pem:/certs/ca.pem:ro

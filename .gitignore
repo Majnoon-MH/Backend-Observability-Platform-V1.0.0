@@ -41,5 +41,10 @@ Desktop.ini
 appsettings.*.local.json
 secrets.json
 
+# What belongs to one production server (docs/OPERATIONS.md, section 6)
+properties/docker/production/backups/
+properties/docker/production/certs/
+properties/docker/production/realm/
+
 # Claude Code local settings (shared settings stay versioned)
 .claude/settings.local.json

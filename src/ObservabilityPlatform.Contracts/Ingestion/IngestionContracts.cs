@@ -9,7 +9,7 @@ namespace ObservabilityPlatform.Contracts.Ingestion;
 public sealed record IngestEventsRequest(IReadOnlyList<IngestEvent> Events);
 
 /// <summary>
-/// One reported event. Only <see cref="EventId"/>, <see cref="OccurredAt"/> and <see cref="Severity"/> are required.
+/// One reported event. Only <c>eventId</c>, <c>occurredAt</c> and <c>severity</c> are required.
 /// Names are matched ignoring case. Unknown fields are ignored; a <c>source</c> field is ignored with a warning, because
 /// the source always comes from the API key.
 /// </summary>

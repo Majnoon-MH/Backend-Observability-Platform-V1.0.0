@@ -22,7 +22,8 @@ flowchart LR
     end
     P -- "HTTPS, access token" --> RP
     S -- "HTTPS, API key" --> RP
-    P -- "sign-in, second factor" --> KC
+    P -- "sign-in, second factor" --> RP
+    RP --> KC
     RP -- "X-Forwarded-For, -Proto" --> API
     API -- "application role, TLS" --> DB
     API -- "signing keys" --> KC
@@ -90,17 +91,18 @@ Tests are in the functional tier unless another is named.
 | E1 | An administrator gives themselves more rights | Nobody changes themselves; only a SuperAdministrator changes administrators | `UserAdministrationTests` |
 | E2 | A disabled person keeps working with a valid token | The status is checked on every request | `UserAdministrationTests`, E2E `AccessAdministrationWorkflowTests` |
 | E3 | Everyone loses access, or one account can never be removed | One active SuperAdministrator always stays, also when two people act at once | Integration `UserAdministrationTests` |
-| E4 | A bug in the API gives an attacker the database | The application role may only read and write rows, not change the schema or delete history | Integration `ApplicationRoleTests` |
+| E4 | A bug in the API gives an attacker the database | The application role may only read and write rows, not change the schema or delete history. The two trigger functions that run as the owner take no input, fix their `search_path` and only maintain counts (D-067) | Integration `ApplicationRoleTests` |
 | E5 | A break-in through the container | Minimal image without a shell, not running as root | `properties/docker/Dockerfile` |
+| E6 | Keycloak's admin console is reachable from the internet | The production proxy lets only `ADMIN_NETWORKS` reach it and the `master` realm; encoded separators in paths are refused, so no path slips past that rule (D-065) | Unit `ProductionStackTests`, rehearsal (ROADMAP CP-10) |
 
 ## 3. Accepted risks and the operator's part
 
 | Risk | Why accepted, and what to do |
 |---|---|
-| A flood of requests **without** valid credentials costs CPU and connections: limits apply to known callers | Limit requests per address at the reverse proxy ([OPERATIONS §2.4](OPERATIONS.md)) |
+| A flood of requests **without** valid credentials costs CPU and connections: limits apply to known callers | The production proxy limits requests per client address (D-065); another proxy must do the same ([OPERATIONS §2.4](OPERATIONS.md)) |
 | Rate limits are counted per API instance | One instance in the MVP; a shared store later (ARCHITECTURE §12) |
 | A stolen access token works until it expires | Lifetime of 5 minutes in the realm; disabling the person works at once |
 | Personal data in free text isn't always recognized | Short retention ([DATA-RETENTION](DATA-RETENTION.md)), separate permission for exception details |
 | The database owner can switch off the append-only protection | Keep the owner's credentials away from the application; log schema changes (`log_statement = 'ddl'`) |
 | Failed passwords and codes are visible only in Keycloak | D-059 |
-| `AllowedHosts` is `*` by default | Set it to the public host name in production ([OPERATIONS §2.4](OPERATIONS.md)) |
+| `AllowedHosts` is `*` by default | The production stack sets it to the public host name; do the same elsewhere ([OPERATIONS §2.4](OPERATIONS.md)) |

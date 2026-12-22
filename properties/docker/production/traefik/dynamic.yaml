@@ -1,0 +1,66 @@
+# Routes of the production proxy (D-065). Traefik fills in the template values from compose.yaml.
+{{ $tls := env "TLS_SOURCE" }}
+http:
+  routers:
+    api:
+      rule: 'Host(`{{ env "PUBLIC_HOST" }}`) && (PathPrefix(`/api/`) || PathPrefix(`/health/`))'
+      entryPoints: [websecure]
+      middlewares: [per-client]
+      service: api
+      tls: {{ if eq $tls "letsencrypt" }}{ certResolver: letsencrypt }{{ else }}{}{{ end }}
+
+    # What signing in needs: the platform's realm and Keycloak's own page assets.
+    identity:
+      rule: 'Host(`{{ env "IDENTITY_HOST" }}`) && (PathPrefix(`/realms/observability/`) || PathPrefix(`/resources/`))'
+      entryPoints: [websecure]
+      middlewares: [per-client]
+      service: identity
+      tls: {{ if eq $tls "letsencrypt" }}{ certResolver: letsencrypt }{{ else }}{}{{ end }}
+
+    # Everything else on that host (the admin console, the master realm) is for ADMIN_NETWORKS only.
+    identity-admin:
+      rule: 'Host(`{{ env "IDENTITY_HOST" }}`)'
+      entryPoints: [websecure]
+      middlewares: [admin-networks, per-client]
+      service: identity
+      tls: {{ if eq $tls "letsencrypt" }}{ certResolver: letsencrypt }{{ else }}{}{{ end }}
+
+  middlewares:
+    # Floods from one address stop here; the API's own limits are per person and per source.
+    per-client:
+      rateLimit:
+        average: 100
+        burst: 200
+    admin-networks:
+      ipAllowList:
+        sourceRange:
+{{- range splitList "," (env "ADMIN_NETWORKS") }}
+          - "{{ trim . }}"
+{{- end }}
+
+  services:
+    api:
+      loadBalancer:
+        serversTransport: api
+        servers:
+          - url: http://api:8080
+    identity:
+      loadBalancer:
+        servers:
+          - url: http://keycloak:8080
+
+  serversTransports:
+    # Longer than RequestLimits:Timeout (30 s), so a slow request gets the API's own 504.
+    api:
+      forwardingTimeouts:
+        responseHeaderTimeout: 40s
+
+tls:
+  options:
+    default:
+      minVersion: VersionTLS12
+{{- if eq $tls "file" }}
+  certificates:
+    - certFile: /certs/tls.crt
+      keyFile: /certs/tls.key
+{{- end }}

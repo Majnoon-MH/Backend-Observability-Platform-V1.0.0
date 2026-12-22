@@ -15,6 +15,13 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-051 | A plan test for combined filters passed or failed by chance | Flaky-test | Medium | Fixed (2026-12-22) | 2026-12-22 · Step 10 · MEH-D |
+| IS-050 | A measuring script's own delay (Windows tries `localhost` over IPv6 first) looked like 2 s of API time | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 10 · MEH-D |
+| IS-049 | Some filter combinations in the event search took up to 30 s (`504`) at 10M events | Bug (performance) | High | Fixed (2026-12-22, before release; D-068) | 2026-12-22 · Step 10 · MEH-D |
+| IS-048 | The 30-day summary ended with `504` at 10M events | Bug (performance) | High | Fixed (2026-12-22, before release; D-067) | 2026-12-22 · Step 10 · MEH-D |
+| IS-047 | A route check in the production rehearsal passed `--noproxy *` unquoted: the shell expanded it to file names, and the check hung | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 10 · MEH-D |
+| IS-046 | The production proxy started without any route: a comment in its configuration contained a template expression, which Traefik evaluates too | Bug | High | Fixed (2026-12-22, before release; found by the rehearsal) | 2026-12-22 · Step 10 · MEH-D |
+| IS-045 | The production proxy couldn't start ("Address already in use"): Keycloak, started first as documented, had been given its fixed address | Bug | High | Fixed (2026-12-22, before release; found by the rehearsal) | 2026-12-22 · Step 10 · MEH-D |
 | IS-044 | A failed build went unnoticed because its output was piped into `tail`, so the unit tests that followed ran on the previous binaries and passed | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
 | IS-043 | A new retention test expected the database owner to be called `observability`; in the test container it is `postgres` | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 9 · MEH-D |
 | IS-042 | A PC restart stopped a mutation run and an integration run; the integration run left its PostgreSQL container behind | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
@@ -24,7 +31,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-038 | Docker Desktop didn't start after its disk image moved: "device /dev/sdd is not usable: device or resource busy" | Env | Medium | Fixed (2026-12-22: `wsl --shutdown`, then start Docker Desktop) | 2026-12-22 · Step 8 · MEH-D |
 | IS-037 | Drive C: of MEH-D filled up: Docker Desktop's engine stopped answering and no command could run | Env | High | Fixed (2026-12-22: Docker's disk, NuGet caches and scratch files moved to D:) | 2026-12-20 · Step 8 · MEH-D |
 | IS-036 | A plan test expected the summary's percentile to use the duration index on the 60,000-event seed; there the planner rightly reads the small table | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 7 · MEH-D |
-| IS-035 | The summary's 95th percentile took 6–8.6 s over 30 days at 1M events (whole-table scan, sort spilled to disk) | Bug (performance) | Medium | Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 | 2026-12-20 · Step 7 · MEH-D |
+| IS-035 | The summary's 95th percentile took 6–8.6 s over 30 days at 1M events (whole-table scan, sort spilled to disk) | Bug (performance) | Medium | Fixed (2026-12-20, before commit); cold times solved in Step 10, IS-048 | 2026-12-20 · Step 7 · MEH-D |
 | IS-034 | Five new Step 6 tests had wrong expectations (a test model counted a re-sent event twice, a dictionary compared in order, list order and review timing assumed wrongly, a changed stored event) | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 6 · MEH-D |
 | IS-033 | EF Core logged handled conflicts (a duplicate source name, two first sign-ins at once) as two errors each | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
 | IS-032 | EF Core logged a warning for every new event-search shape, and one per start for loading a person | Bug | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 5 · MEH-D |
@@ -61,6 +68,53 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-051: A plan test that passed or failed by chance
+- **Type:** Flaky-test · **Severity:** Medium · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 10, PC `MEH-D`
+- **Symptom:** `EventSearchPlanTests.CombinedFilters_AreCheckedInsideTheIndex` passed once and then failed, alone and in the full run: PostgreSQL chose a bitmap scan instead of an index-only scan.
+- **Root cause:** Testcontainers starts PostgreSQL with `synchronous_commit=off`. A `VACUUM` right after the seed then can't yet see the seed's commit as final and leaves pages without the "all visible" mark (627 of 2,385). Index-only scans looked more expensive, the two plans cost almost the same (3,059 and 3,107), and the sampled statistics decided. A server with normal settings marks every page, so production isn't affected.
+- **Fix:** `SeedScript` commits with `synchronous_commit = on`.
+- **Verification:** all 2,385 pages marked in three runs, and the test passed each time.
+
+### IS-050: Two seconds that weren't the API's
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 10, PC `MEH-D`
+- **Symptom:** Every request of a measuring script took at least 2.0 s, whatever it asked for.
+- **Root cause:** On Windows, Python and other clients try the IPv6 address of `localhost` first and wait two seconds before using IPv4.
+- **Fix:** Measure through `127.0.0.1`; `performance.ps1` does.
+
+### IS-049: Combined filters read events that don't match
+- **Type:** Bug (performance) · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, performance check with 10,000,000 events
+- **Symptom:** Category and source took 2.3 s (p95 8 s). An endpoint with a source that never uses it, and "longest first" for a category of fast requests, took more than 30 s and ended with `504`. At 1,000,000 events (Step 5) none of this was visible.
+- **Root cause:** An index had only its own filter; the second one was checked by reading each candidate event. People with limited source access always have a second filter.
+- **Fix:** D-068: the indexes hold every filter and sort key, and a page is found by its IDs first.
+- **Verification:** 21 combinations measured again (ARCHITECTURE §6.1); `EventSearchPlanTests.CombinedFilters_AreCheckedInsideTheIndex`.
+
+### IS-048: The summary timed out at 10M events
+- **Type:** Bug (performance) · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, performance check with 10,000,000 events
+- **Symptom:** `GET /metrics/summary` over 30 days answered `504`; its three queries together needed 83 s.
+- **Root cause:** Counting reads every event, and most of them came from the disk.
+- **Fix:** D-067: hourly counts, kept exact by triggers.
+- **Verification:** 56 ms warm and 0.7 s cold; equal to plain counting on all 10,000,000 events and in `MetricsQueriesTests.AnyPeriodScopeAndSources_GiveExactlyWhatCountingTheEventsGives`; `HourlyCountTests`.
+
+### IS-047: An unquoted star stopped a check
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 10, PC `MEH-D`
+- **Symptom:** A shell check of the rehearsal's routes ran into its time limit; `curl` tried to download addresses named after local files.
+- **Root cause:** `curl $OPTIONS` with `--noproxy *` inside an unquoted variable: the shell replaces `*` with the names in the folder.
+- **Fix:** The check quotes it (`--noproxy '*'`). No project file was affected.
+
+### IS-046: The production proxy loaded no routes
+- **Type:** Bug · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, production rehearsal
+- **Symptom:** Traefik ran, but every request got `404`; its log said `template: /etc/traefik/dynamic.yaml:1: unexpected <.> in operand`.
+- **Root cause:** Traefik runs its configuration file through Go templates before reading the YAML, comments included. The first comment showed the template syntax as an example.
+- **Fix:** Reworded the comment. `ProductionStackTests.TheProxyRoutes_HaveNoTemplateExpressionInAComment` keeps it so, and OPERATIONS §6.4 says to look for `ERR` lines.
+- **Verification:** The rehearsal's routes, smoke tests and sign-in work.
+
+### IS-045: The proxy's fixed address was taken
+- **Type:** Bug · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, production rehearsal
+- **Symptom:** `docker compose up -d` failed with `failed to set up container networking: Address already in use`.
+- **Root cause:** The API and Keycloak trust forwarded addresses only from `172.30.90.2`, the proxy's fixed address. Docker gives automatic addresses from the start of the same range, so Keycloak, started first, got it. That would also have made Keycloak a trusted proxy.
+- **Fix:** Automatic addresses come from the upper half of the network (`ip_range`). A unit test checks both.
+- **Verification:** Starting in the documented order works; the containers got `.129` and `.130`, the proxy `.2`.
 
 ### IS-044: A piped build hid its failure
 - **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 9, PC `MEH-D`
@@ -128,7 +182,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 - **Verification:** Integration tier green.
 
 ### IS-035: The summary's percentile was slow over 30 days
-- **Type:** Bug (performance) · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 · **Found:** 2026-12-20, Step 7, PC `MEH-D`
+- **Type:** Bug (performance) · **Severity:** Medium · **Status:** Fixed (2026-12-20, before commit); cold times solved in Step 10 (IS-048) · **Found:** 2026-12-20, Step 7, PC `MEH-D`
 - **Symptom:** Measuring the new summary at 1,002,011 seeded events: `percentile_cont(0.95)` over 30 days took 6.1–8.6 s; with the other two queries a cold 30-day summary took well over 10 s.
 - **Root cause:** The query read `duration_ms` from the whole table (282 MB) and sorted about 960,000 values with the default 4 MB `work_mem`, spilling to disk.
 - **Fix:** The percentile reads `duration_sort` with `duration_sort >= 0`, which is exactly "has a duration" (D-050), so an index-only scan of the duration index is enough; the summary's transaction sets `work_mem` to 64 MB, so the sort stays in memory. Results are identical (checked on the 1M database: 1,562.68 ms over 963,185 samples both ways), and the integration tests of `percentile_cont`'s definition still pass.

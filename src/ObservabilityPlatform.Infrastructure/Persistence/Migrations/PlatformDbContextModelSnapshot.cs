@@ -252,10 +252,14 @@ namespace ObservabilityPlatform.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_events_endpoint_occurred_at")
                         .HasFilter("endpoint IS NOT NULL");
 
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("Endpoint", "OccurredAt"), new[] { "Id", "SourceId", "DurationSort", "Severity", "ErrorCategory" });
+
                     b.HasIndex("ErrorCategory", "OccurredAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_events_error_category_occurred_at")
                         .HasFilter("error_category IS NOT NULL");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("ErrorCategory", "OccurredAt"), new[] { "Id", "SourceId", "DurationSort", "Severity" });
 
                     b.HasIndex("IncidentId", "OccurredAt")
                         .IsDescending(false, true)
@@ -266,21 +270,28 @@ namespace ObservabilityPlatform.Infrastructure.Persistence.Migrations
                         .IsDescending()
                         .HasDatabaseName("ix_events_occurred_at_id");
 
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("OccurredAt", "Id"), new[] { "SourceId" });
+
                     b.HasIndex("Severity", "OccurredAt")
                         .IsDescending(false, true)
-                        .HasDatabaseName("ix_events_severity_occurred_at");
+                        .HasDatabaseName("ix_events_severity_occurred_at")
+                        .HasFilter("severity >= 1");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("Severity", "OccurredAt"), new[] { "Id", "SourceId", "DurationSort", "ErrorCategory" });
 
                     b.HasIndex("SourceId", "ClientEventId")
                         .IsUnique()
                         .HasDatabaseName("ux_events_source_id_client_event_id");
 
-                    b.HasIndex("SourceId", "OccurredAt")
-                        .IsDescending(false, true)
-                        .HasDatabaseName("ix_events_source_id_occurred_at");
-
                     b.HasIndex("DurationSort", "OccurredAt", "Id")
                         .IsDescending()
                         .HasDatabaseName("ix_events_duration_sort_occurred_at_id");
+
+                    NpgsqlIndexBuilderExtensions.IncludeProperties(b.HasIndex("DurationSort", "OccurredAt", "Id"), new[] { "SourceId", "Severity", "ErrorCategory" });
+
+                    b.HasIndex("SourceId", "OccurredAt", "Id")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_events_source_id_occurred_at_id");
 
                     b.ToTable("events", null, t =>
                         {
@@ -670,6 +681,69 @@ namespace ObservabilityPlatform.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ObservabilityPlatform.Infrastructure.Metrics.HourlyDurationCount", b =>
+                {
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<DateTimeOffset>("Hour")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour");
+
+                    b.Property<short>("Bucket")
+                        .HasColumnType("smallint")
+                        .HasColumnName("bucket");
+
+                    b.Property<long>("EventCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("event_count");
+
+                    b.HasKey("SourceId", "Hour", "Bucket")
+                        .HasName("pk_event_hourly_durations");
+
+                    b.ToTable("event_hourly_durations", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_hourly_durations_bucket", "bucket >= 1");
+
+                            t.HasCheckConstraint("ck_event_hourly_durations_event_count", "event_count >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("ObservabilityPlatform.Infrastructure.Metrics.HourlyEventCount", b =>
+                {
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_id");
+
+                    b.Property<DateTimeOffset>("Hour")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("hour");
+
+                    b.Property<short>("Severity")
+                        .HasColumnType("smallint")
+                        .HasColumnName("severity");
+
+                    b.Property<string>("Endpoint")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("endpoint");
+
+                    b.Property<long>("EventCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("event_count");
+
+                    b.HasKey("SourceId", "Hour", "Severity", "Endpoint")
+                        .HasName("pk_event_hourly_counts");
+
+                    b.ToTable("event_hourly_counts", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_event_hourly_counts_event_count", "event_count >= 1");
+
+                            t.HasCheckConstraint("ck_event_hourly_counts_severity", "severity BETWEEN 0 AND 3");
+                        });
+                });
+
             modelBuilder.Entity("ObservabilityPlatform.Domain.Events.Event", b =>
                 {
                     b.HasOne("ObservabilityPlatform.Domain.Incidents.Incident", null)
@@ -774,6 +848,26 @@ namespace ObservabilityPlatform.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_source_api_keys_sources_source_id");
+                });
+
+            modelBuilder.Entity("ObservabilityPlatform.Infrastructure.Metrics.HourlyDurationCount", b =>
+                {
+                    b.HasOne("ObservabilityPlatform.Domain.Sources.Source", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_hourly_durations_sources_source_id");
+                });
+
+            modelBuilder.Entity("ObservabilityPlatform.Infrastructure.Metrics.HourlyEventCount", b =>
+                {
+                    b.HasOne("ObservabilityPlatform.Domain.Sources.Source", null)
+                        .WithMany()
+                        .HasForeignKey("SourceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_event_hourly_counts_sources_source_id");
                 });
 
             modelBuilder.Entity("ObservabilityPlatform.Domain.Sources.Source", b =>

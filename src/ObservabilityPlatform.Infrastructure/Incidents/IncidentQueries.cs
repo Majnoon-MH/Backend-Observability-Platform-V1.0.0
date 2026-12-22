@@ -103,7 +103,7 @@ internal sealed class IncidentQueries(PlatformDbContext dbContext) : IIncidentQu
         var counted = await EventQueries.CappedCountAsync(matching, cancellationToken);
         var totalCount = Math.Min(counted, EventSearchResponse.MaxTotalCount);
         return new EventPage(
-            await EventQueries.ListPageAsync(dbContext, EventQueries.NewestFirst(matching), page, cancellationToken),
+            await EventQueries.ListPageAsync(dbContext, matching, EventSort.Newest, page, cancellationToken),
             page.Page,
             page.PageSize,
             totalCount,

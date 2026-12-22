@@ -33,7 +33,7 @@ public sealed class SchemaTests(PostgresServerFixture server)
 
         tables.ShouldBe(modelTables);
         tables.ShouldBe(
-            ["audit_log", "events", "incident_status_changes", "incidents", "platform_users", "source_api_keys", "sources", "user_roles", "user_source_access"]);
+            ["audit_log", "event_hourly_counts", "event_hourly_durations", "events", "incident_status_changes", "incidents", "platform_users", "source_api_keys", "sources", "user_roles", "user_source_access"]);
     }
 
     [Fact]
@@ -83,6 +83,13 @@ public sealed class SchemaTests(PostgresServerFixture server)
         var schema = await Sql.DescribeSchemaAsync(database.OwnerConnectionString, cancellationToken);
 
         schema.ShouldContain("function reject_append_only_change()");
+        schema.ShouldContain("function event_duration_bounds()");
+        schema.ShouldContain(
+            "trigger CREATE TRIGGER events_count_added AFTER INSERT ON public.events REFERENCING NEW TABLE AS changed "
+            + "FOR EACH STATEMENT EXECUTE FUNCTION count_added_events()");
+        schema.ShouldContain(
+            "trigger CREATE TRIGGER events_count_removed AFTER DELETE ON public.events REFERENCING OLD TABLE AS changed "
+            + "FOR EACH STATEMENT EXECUTE FUNCTION count_removed_events()");
         schema.ShouldContain(
             "trigger CREATE TRIGGER audit_log_append_only BEFORE DELETE OR UPDATE OR TRUNCATE ON public.audit_log "
             + "FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change()");
@@ -90,6 +97,6 @@ public sealed class SchemaTests(PostgresServerFixture server)
             "trigger CREATE TRIGGER incident_status_changes_append_only BEFORE DELETE OR UPDATE OR TRUNCATE ON public.incident_status_changes "
             + "FOR EACH STATEMENT EXECUTE FUNCTION reject_append_only_change()");
         schema.ShouldContain("column sources.name_key character varying(100) not null generated lower((name)::text)");
-        schema.ShouldContain("index CREATE INDEX ix_events_occurred_at_id ON public.events USING btree (occurred_at DESC, id DESC)");
+        schema.ShouldContain("index CREATE INDEX ix_events_occurred_at_id ON public.events USING btree (occurred_at DESC, id DESC) INCLUDE (source_id)");
     }
 }

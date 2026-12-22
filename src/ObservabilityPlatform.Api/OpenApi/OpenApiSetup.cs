@@ -22,7 +22,8 @@ internal static class OpenApiSetup
                 return Task.CompletedTask;
             })
             .AddDocumentTransformer(OpenApiSecurity.AddSchemesAsync)
-            .AddOperationTransformer(OpenApiSecurity.DescribeAccessAsync));
+            .AddOperationTransformer(OpenApiSecurity.DescribeAccessAsync)
+            .AddSchemaTransformer(OpenApiSchemas.DescribeAsync));
         return services;
     }
 

@@ -25,9 +25,9 @@ This folder is the project's **memory**. Everything needed to continue on anothe
 | [hand-off.md](hand-off.md) | Brief for the front-end agent (contract, auth, conventions, screens) | Every API contract change (its §13 change log); review §14 requests at session start |
 | [DATA-RETENTION.md](DATA-RETENTION.md) | How long each kind of data is kept, legal holds, the controlled cleanup | A table, a period or the cleanup script changes |
 | [THREAT-MODEL.md](THREAT-MODEL.md) | What could go wrong, the mitigation and the test for each, accepted risks | A new endpoint, data flow or external system |
-| [OPERATIONS.md](OPERATIONS.md) | Running the backend: database roles and migrations so far (completed in Step 10) | Anything an operator must do changes |
-
-Planned later: the rest of `OPERATIONS.md` and `api/openapi.json` (Step 10).
+| [OPERATIONS.md](OPERATIONS.md) | Running the backend: settings, production on one server, backup and restore, rotating keys | Anything an operator must do changes |
+| [api/openapi.json](api/openapi.json) | The API contract, frozen as `v1` (D-066) | An intended contract change: `properties/scripts/openapi.ps1`, plus a hand-off §13 row |
+| [CHANGELOG.md](CHANGELOG.md) | Release notes: what each version brings and what an operator must know | Every release |
 
 ## New PC setup
 

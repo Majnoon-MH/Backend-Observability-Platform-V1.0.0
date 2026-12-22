@@ -4,7 +4,7 @@ name: CI
 on:
   push:
     branches: [main, "step/**", "fix/**"]
-    tags: ["cp-*"]
+    tags: ["cp-*", "v*"]
   pull_request:
   workflow_dispatch:
 

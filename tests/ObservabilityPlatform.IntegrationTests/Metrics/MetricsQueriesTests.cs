@@ -16,7 +16,8 @@ namespace ObservabilityPlatform.IntegrationTests.Metrics;
 /// <summary>
 /// The summary metrics against PostgreSQL (spec F6, D-018, ARCHITECTURE 7.6): zero-filled counts over the half-open
 /// period, the top failing endpoints with a fixed tie-break, the 95th percentile as defined by <c>percentile_cont</c>,
-/// the scope, and the short-lived cache with <c>refresh</c>.
+/// the scope, and the short-lived cache with <c>refresh</c>. Random periods compare the hourly counts' shortcut (D-067)
+/// with plain counting.
 /// </summary>
 public sealed class MetricsQueriesTests(PostgresServerFixture server) : IDisposable
 {
@@ -94,6 +95,62 @@ public sealed class MetricsQueriesTests(PostgresServerFixture server) : IDisposa
 
         summary.RequestDuration.SampleSize.ShouldBe(1_500);
         summary.RequestDuration.P95Ms!.Value.ShouldBe(PercentileCont(durations, 0.95), tolerance: 1e-6);
+    }
+
+    /// <summary>
+    /// 1,200 events of three sources over 40 hours, many exactly on an hour: for periods of any length and place, scopes
+    /// and chosen sources, the summary equals counting the events one by one.
+    /// </summary>
+    [Fact]
+    public async Task AnyPeriodScopeAndSources_GiveExactlyWhatCountingTheEventsGives()
+    {
+        await using var database = await server.CreateDatabaseAsync(Cancel);
+        var random = new Random(6700);
+        var sources = new[] { (await Seed.SourceAsync(database, Cancel)).Id, (await Seed.SourceAsync(database, Cancel)).Id, (await Seed.SourceAsync(database, Cancel)).Id };
+        string?[] endpoints = ["POST /api/orders", "GET /api/orders/{id}", "job:sync", null];
+        var start = TestData.Now.AddHours(-40);
+        DateTimeOffset AnyTime() => start.AddMinutes(random.Next(5) == 0 ? 60 * random.Next(40) : random.Next(40 * 60));
+        var events = Enumerable.Range(0, 1_200).Select(_ => (
+            Source: sources[random.Next(3)],
+            OccurredAt: AnyTime(),
+            Severity: (Severity)random.Next(4),
+            Endpoint: endpoints[random.Next(4)],
+            DurationMs: random.Next(6) == 0 ? (double?)null : Math.Round(Math.Exp(random.NextDouble() * 9), random.Next(4)))).ToList();
+        foreach (var group in events.GroupBy(row => row.Source))
+        {
+            await AddAsync(database, group.Key, [.. group.Select(row => (row.OccurredAt, row.Severity, row.Endpoint, row.DurationMs))]);
+        }
+
+        for (var round = 0; round < 60; round++)
+        {
+            var (one, other) = (AnyTime(), AnyTime());
+            var (from, to) = one < other ? (one, other) : (other, one.AddMinutes(1));
+            var allowed = random.Next(2) == 0 ? sources : [.. sources.Take(1 + random.Next(2))];
+            var chosen = random.Next(3) == 0 ? allowed.Take(1).ToList() : null;
+            var expected = events.Where(row => row.OccurredAt >= from && row.OccurredAt < to && (chosen ?? [.. allowed]).Contains(row.Source)).ToList();
+            var durations = expected.Where(row => row.DurationMs is not null).Select(row => row.DurationMs!.Value).ToArray();
+
+            var summary = await SummaryAsync(
+                database, allowed.Length == 3 ? SourceScope.All : SourceScope.Only(allowed), chosen, refresh: true, from: from, to: to);
+
+            var context = $"{from:O} to {to:O}, {allowed.Length} sources allowed, {chosen?.Count} chosen";
+            summary.EventsBySeverity.ShouldBe(
+                Severities.All.ToDictionary(severity => severity.ToString(), severity => (long)expected.Count(row => row.Severity == severity)), context);
+            summary.TopFailingEndpoints.ShouldBe(
+                expected.Where(row => row.Severity >= Severity.Error && row.Endpoint is not null).GroupBy(row => row.Endpoint!)
+                    .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal)
+                    .Select(group => new FailingEndpoint(group.Key, group.Count())),
+                context);
+            summary.RequestDuration.SampleSize.ShouldBe(durations.Length, context);
+            if (durations.Length == 0)
+            {
+                summary.RequestDuration.P95Ms.ShouldBeNull(context);
+            }
+            else
+            {
+                summary.RequestDuration.P95Ms!.Value.ShouldBe(PercentileCont(durations, 0.95), tolerance: 1e-9, context);
+            }
+        }
     }
 
     /// <summary>Ties are broken byte by byte (<c>COLLATE "C"</c>), so <c>job:Zeta</c> comes before <c>job:alpha</c> on every server.</summary>
@@ -214,12 +271,13 @@ public sealed class MetricsQueriesTests(PostgresServerFixture server) : IDisposa
         return sorted[lower] + ((sorted[upper] - sorted[lower]) * (position - lower));
     }
 
-    private static MetricsCriteria Criteria(IReadOnlyList<Guid>? sources = null, bool refresh = false, DateTimeOffset? from = null)
+    private static MetricsCriteria Criteria(
+        IReadOnlyList<Guid>? sources = null, bool refresh = false, DateTimeOffset? from = null, DateTimeOffset? to = null)
     {
         var request = new MetricsSummaryRequest
         {
             From = (from ?? From).ToString("O", System.Globalization.CultureInfo.InvariantCulture),
-            To = To.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+            To = (to ?? To).ToString("O", System.Globalization.CultureInfo.InvariantCulture),
             SourceIds = sources?.Select(id => id.ToString()).ToList(),
             Refresh = refresh,
         };
@@ -229,11 +287,16 @@ public sealed class MetricsQueriesTests(PostgresServerFixture server) : IDisposa
     }
 
     private async Task<MetricsSummary> SummaryAsync(
-        TestDatabase database, SourceScope? scope = null, IReadOnlyList<Guid>? sources = null, bool refresh = false)
+        TestDatabase database,
+        SourceScope? scope = null,
+        IReadOnlyList<Guid>? sources = null,
+        bool refresh = false,
+        DateTimeOffset? from = null,
+        DateTimeOffset? to = null)
     {
         await using var context = database.CreateApplicationDbContext();
         var queries = new MetricsQueries(context, _services.GetRequiredService<HybridCache>(), _time, Options.Create(new MetricsOptions { CacheSeconds = 600 }));
-        return await queries.SummaryAsync(Criteria(sources, refresh), scope ?? SourceScope.All, Cancel);
+        return await queries.SummaryAsync(Criteria(sources, refresh, from, to), scope ?? SourceScope.All, Cancel);
     }
 
     private static async Task AddAsync(TestDatabase database, Guid sourceId, params (DateTimeOffset OccurredAt, Severity Severity, string? Endpoint, double? DurationMs)[] rows)

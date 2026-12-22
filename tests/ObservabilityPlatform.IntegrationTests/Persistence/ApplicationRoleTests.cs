@@ -18,6 +18,8 @@ public sealed class ApplicationRoleTests(DatabaseFixture fixture) : IClassFixtur
     {
         ["__EFMigrationsHistory"] = ["SELECT"],
         ["audit_log"] = ["INSERT", "SELECT"],
+        ["event_hourly_counts"] = ["SELECT"],
+        ["event_hourly_durations"] = ["SELECT"],
         ["events"] = ["INSERT", "SELECT"],
         ["incident_status_changes"] = ["INSERT", "SELECT"],
         ["incidents"] = ["INSERT", "SELECT", "UPDATE"],
@@ -102,6 +104,7 @@ public sealed class ApplicationRoleTests(DatabaseFixture fixture) : IClassFixtur
     [InlineData("DELETE FROM sources")]
     [InlineData("DELETE FROM events")]
     [InlineData("TRUNCATE events")]
+    [InlineData("UPDATE event_hourly_counts SET event_count = 1")]
     [InlineData("INSERT INTO \"__EFMigrationsHistory\" VALUES ('99990101000000_Probe', 'probe')")]
     public async Task ApplicationRole_CannotChangeTheSchemaOrDeleteHistory(string statement)
     {

@@ -60,18 +60,29 @@ internal sealed class EventConfiguration : IEntityTypeConfiguration<Event>
         builder.HasOne<Source>().WithMany().HasForeignKey(occurrence => occurrence.SourceId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Incident>().WithMany().HasForeignKey(occurrence => occurrence.IncidentId).OnDelete(DeleteBehavior.Restrict);
 
-        // Idempotency (D-011) and the search indexes (ARCHITECTURE section 6.1, checked with EXPLAIN in Step 5, D-050).
+        // Idempotency (D-011), then the search indexes (ARCHITECTURE section 6.1; D-050, D-068). Each index of a filter also
+        // holds the other filters and both sort keys, so a combination of filters is answered without reading events that
+        // don't match: at ten million events that was the difference between 30 seconds and well under one.
         builder.HasIndex(occurrence => new { occurrence.SourceId, occurrence.ClientEventId }).IsUnique();
-        builder.HasIndex(occurrence => new { occurrence.OccurredAt, occurrence.Id }).IsDescending(true, true);
-        builder.HasIndex(occurrence => new { occurrence.SourceId, occurrence.OccurredAt }).IsDescending(false, true);
-        builder.HasIndex(occurrence => new { occurrence.Severity, occurrence.OccurredAt }).IsDescending(false, true);
+        builder.HasIndex(occurrence => new { occurrence.OccurredAt, occurrence.Id }).IsDescending(true, true)
+            .IncludeProperties(nameof(Event.SourceId));
+        builder.HasIndex(occurrence => new { occurrence.SourceId, occurrence.OccurredAt, occurrence.Id }).IsDescending(false, true, true);
+
+        // Without Information, which is most of the events: listing those is fast through the time index.
+        builder.HasIndex(occurrence => new { occurrence.Severity, occurrence.OccurredAt })
+            .IsDescending(false, true).HasFilter("severity >= 1")
+            .IncludeProperties(nameof(Event.Id), nameof(Event.SourceId), DurationSort, nameof(Event.ErrorCategory));
         builder.HasIndex(occurrence => new { occurrence.ErrorCategory, occurrence.OccurredAt })
-            .IsDescending(false, true).HasFilter("error_category IS NOT NULL");
+            .IsDescending(false, true).HasFilter("error_category IS NOT NULL")
+            .IncludeProperties(nameof(Event.Id), nameof(Event.SourceId), DurationSort, nameof(Event.Severity));
         builder.HasIndex(occurrence => new { occurrence.Endpoint, occurrence.OccurredAt })
-            .IsDescending(false, true).HasFilter("endpoint IS NOT NULL");
+            .IsDescending(false, true).HasFilter("endpoint IS NOT NULL")
+            .IncludeProperties(nameof(Event.Id), nameof(Event.SourceId), DurationSort, nameof(Event.Severity), nameof(Event.ErrorCategory));
+        builder.HasIndex(DurationSort, nameof(Event.OccurredAt), nameof(Event.Id)).IsDescending(true, true, true)
+            .IncludeProperties(nameof(Event.SourceId), nameof(Event.Severity), nameof(Event.ErrorCategory));
+
         builder.HasIndex(occurrence => occurrence.CorrelationId).HasFilter("correlation_id IS NOT NULL");
         builder.HasIndex(occurrence => new { occurrence.IncidentId, occurrence.OccurredAt })
             .IsDescending(false, true).HasFilter("incident_id IS NOT NULL");
-        builder.HasIndex(DurationSort, nameof(Event.OccurredAt), nameof(Event.Id)).IsDescending(true, true, true);
     }
 }
