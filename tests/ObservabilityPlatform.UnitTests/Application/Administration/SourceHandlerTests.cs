@@ -19,7 +19,7 @@ public sealed class SourceHandlerTests
     {
         Id = TestData.NewId(),
         DisplayName = "Ada Admin",
-        Status = UserStatus.Active,
+        Status = global::ObservabilityPlatform.Domain.Identity.UserStatus.Active,
         Roles = new HashSet<Role> { Role.Administrator },
         Permissions = PermissionCatalog.For([Role.Administrator]),
         AllSources = false,

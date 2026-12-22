@@ -170,6 +170,11 @@ public sealed class PlatformUserStoreTests(PostgresServerFixture server)
         public Task<bool> AnyActiveSuperAdministratorAsync(CancellationToken cancellationToken) =>
             inner.AnyActiveSuperAdministratorAsync(cancellationToken);
 
+        public Task<PlatformUser?> FindByIdAsync(Guid id, CancellationToken cancellationToken) => inner.FindByIdAsync(id, cancellationToken);
+
+        public Task<int> LockAndCountOtherActiveSuperAdministratorsAsync(Guid exceptUserId, CancellationToken cancellationToken) =>
+            inner.LockAndCountOtherActiveSuperAdministratorsAsync(exceptUserId, cancellationToken);
+
         public void Add(PlatformUser user) => inner.Add(user);
     }
 }

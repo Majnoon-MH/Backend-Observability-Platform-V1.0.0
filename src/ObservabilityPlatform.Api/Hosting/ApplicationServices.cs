@@ -1,13 +1,15 @@
 using Microsoft.Extensions.Options;
 using ObservabilityPlatform.Application.Administration.Sources;
+using ObservabilityPlatform.Application.Administration.Users;
+using ObservabilityPlatform.Application.Audit;
 using ObservabilityPlatform.Application.Common;
 using ObservabilityPlatform.Application.Events;
-using ObservabilityPlatform.Application.Incidents;
-using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Application.Identity;
 using ObservabilityPlatform.Application.Identity.SourceKeys;
+using ObservabilityPlatform.Application.Incidents;
 using ObservabilityPlatform.Application.Ingestion;
 using ObservabilityPlatform.Application.Ingestion.Sanitization;
+using ObservabilityPlatform.Application.Metrics;
 using ObservabilityPlatform.Application.Security;
 
 namespace ObservabilityPlatform.Api.Hosting;
@@ -55,6 +57,13 @@ internal static class ApplicationServices
         services.AddScoped<GetIncidentHistoryHandler>();
         services.AddScoped<ChangeIncidentStatusHandler>();
         services.AddScoped<MetricsSummaryHandler>();
+        services.AddScoped<ListUsersHandler>();
+        services.AddScoped<GetUserHandler>();
+        services.AddScoped<SetUserRolesHandler>();
+        services.AddScoped<SetUserSourceAccessHandler>();
+        services.AddScoped<ChangeUserStatusHandler>();
+        services.AddScoped<SearchAuditHandler>();
+        services.AddScoped<SecurityActivityHandler>();
         return services;
     }
 }

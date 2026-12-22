@@ -4,10 +4,14 @@ using ObservabilityPlatform.Testing.Identity;
 
 namespace ObservabilityPlatform.FunctionalTests.Support;
 
-/// <summary>Arranges people directly in the database, for states the API can't create yet (user administration is Step 8).</summary>
+/// <summary>Arranges people directly in the database, without needing a second person to do it through the API.</summary>
 public static class TestUsers
 {
     public const string MePath = "/api/v1/me";
+    public const string UsersPath = "/api/v1/admin/users";
+
+    /// <summary>Someone no other test uses, who isn't in the bootstrap list: they get no roles on first sign-in.</summary>
+    public static TestPersona NewPerson(string name) => new($"person-{Guid.NewGuid():N}", name, [], AllSources: false);
 
     /// <summary>Signs <paramref name="persona"/> in once (provisioning them), then disables their account. Idempotent.</summary>
     public static async Task DisableAsync(ApiFixture api, TestPersona persona)
@@ -32,7 +36,7 @@ public static class TestUsers
 
     /// <summary>
     /// Signs <paramref name="persona"/> in once (provisioning them), then gives them <paramref name="roles"/> and an explicit
-    /// list of sources, as user administration will (Step 8).
+    /// list of sources, like user administration does.
     /// </summary>
     public static async Task GrantAsync(ApiFixture api, TestPersona persona, IReadOnlyCollection<Role> roles, IReadOnlyCollection<Guid> sourceIds)
     {

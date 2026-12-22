@@ -221,6 +221,22 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "id": "6a0e7f2c-0006-4c6b-9d1e-000000000006",
+      "username": "e2e-newcomer",
+      "enabled": true,
+      "email": "e2e-newcomer@observability.test",
+      "emailVerified": true,
+      "firstName": "E2E",
+      "lastName": "Newcomer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Dev-Newcomer-2026!",
+          "temporary": false
+        }
+      ]
     }
   ],
   "otpPolicyType": "totp",

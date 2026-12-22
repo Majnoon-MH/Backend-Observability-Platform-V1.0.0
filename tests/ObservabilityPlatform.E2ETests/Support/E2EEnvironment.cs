@@ -114,10 +114,6 @@ public sealed class E2EEnvironment : IAsyncLifetime
     }
 
     /// <summary>
-    /// Signs <paramref name="user"/> in once per run (direct grant, with the current one-time code for platform admins)
-    /// and returns the access token; it is valid for five minutes, longer than the E2E run after sign-in.
-    /// </summary>
-    /// <summary>
     /// A valid access token of <paramref name="user"/>. Each user signs in once and again only when the token is about
     /// to expire (IS-030): never twice within one one-time-code period, which Keycloak would refuse as a reused code.
     /// </summary>

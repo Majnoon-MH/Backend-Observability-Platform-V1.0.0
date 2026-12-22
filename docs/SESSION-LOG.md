@@ -14,6 +14,19 @@ Template:
 
 ---
 
+## 2026-12-22: Session 7 · PC MEH-D · Step 8 → CP-08 · branch step/08-admin-audit
+
+**Done**
+- **Disk space (IS-037):** the user moved Docker's disk to D:; with their approval the NuGet caches and working files followed, and this project's untagged images were removed. Two side effects fixed: Docker's start (IS-038) and the .NET tool lookup (IS-041).
+- **Step 8:** user administration (`/api/v1/admin/users…`, D-060), `GET /audit` and `GET /security/activity` (D-061); Keycloak's sign-in failures stay in Keycloak (D-059, resolves P-005). The first integration run found a real bug: the user list couldn't be ordered (IS-039).
+- **Tests:** unit (privilege rules, handlers, criteria), integration (queries, the race for the last SuperAdministrator), functional (`UserAdministrationTests`, `AuditTests` with a proof for every audited action, matrix 270 cases, OpenAPI), E2E (Workflow D, with the new dev user `e2e-newcomer`).
+
+**State at end:** see CP-08 in the ROADMAP: every tier green, every gate met; merged and tagged `cp-08` locally.
+
+**Next:** Step 9 on `step/09-hardening`, then Step 10, without questions.
+
+---
+
 ## 2026-12-20: Session 6 · PC MEH-D · Steps 5, 6 and 7 → CP-05, CP-06, CP-07 · branches step/05-event-search, step/06-incidents, step/07-metrics
 
 **Done**

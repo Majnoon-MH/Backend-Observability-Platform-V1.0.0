@@ -31,6 +31,7 @@ public static class ResultResponses
         var status = error.Code switch
         {
             DomainErrorCodes.NotFound => StatusCodes.Status404NotFound,
+            DomainErrorCodes.Forbidden => StatusCodes.Status403Forbidden,
             DomainErrorCodes.Conflict or DomainErrorCodes.ConcurrencyConflict or DomainErrorCodes.InvalidStatusTransition =>
                 StatusCodes.Status409Conflict,
             _ => throw new InvalidOperationException($"No HTTP status is defined for the error code '{error.Code}'."),
