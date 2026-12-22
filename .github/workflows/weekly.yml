@@ -1,0 +1,58 @@
+# Checks that find problems without a code change (new advisories) or take longer than a push should (D-063, D-064).
+# Its first run is verified once the GitHub remote exists (IS-002).
+name: Weekly checks
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+
+jobs:
+  dependencies:
+    name: Known vulnerabilities in packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      # NuGetAudit covers transitive packages, and warnings are errors: the restore fails on any known vulnerability.
+      - name: Restore with audit
+        run: dotnet restore ObservabilityPlatform.slnx --no-cache
+
+  mutation:
+    name: Mutation testing (score at least 80%)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [Domain, Application]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Mutation testing
+        shell: pwsh
+        run: ./properties/scripts/mutation.ps1 -Project ${{ matrix.project }} -Concurrency 4
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: mutation-${{ matrix.project }}
+          path: artifacts/mutation/${{ matrix.project }}/reports
+          if-no-files-found: ignore

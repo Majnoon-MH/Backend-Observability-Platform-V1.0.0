@@ -359,7 +359,7 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 
 **Conventions** (binding for the front-end, finalized in `hand-off.md`)
 - JSON uses camelCase. Enums are PascalCase strings, case-insensitive on input. Timestamps are ISO-8601 UTC, durations are in milliseconds (`durationMs`), and IDs are UUID strings.
-- **Errors** are RFC 9457 ProblemDetails with `type` = `urn:observability:problem:<code>`, the same value in an extension member `code`, plus `title`, `status`, a safe `detail`, `traceId`, `correlationId`, and, for validation failures, `errors: { field: [messages] }`. Codes: `validation-failed`, `bad-request`, `unauthorized`, `forbidden`, `mfa-required`, `account-disabled`, `not-found`, `method-not-allowed`, `conflict`, `concurrency-conflict`, `invalid-status-transition`, `payload-too-large`, `unsupported-media-type`, `rate-limited`, `internal-error`, `service-unavailable`.
+- **Errors** are RFC 9457 ProblemDetails with `type` = `urn:observability:problem:<code>`, the same value in an extension member `code`, plus `title`, `status`, a safe `detail`, `traceId`, `correlationId`, and, for validation failures, `errors: { field: [messages] }`. Codes: `validation-failed`, `bad-request`, `unauthorized`, `forbidden`, `mfa-required`, `account-disabled`, `not-found`, `method-not-allowed`, `conflict`, `concurrency-conflict`, `invalid-status-transition`, `payload-too-large`, `unsupported-media-type`, `rate-limited`, `internal-error`, `service-unavailable`, `timeout`.
 - **Paging:** `page` (1-based) and `pageSize` (1–200, default 50) produce `{ items, page, pageSize, totalCount, totalPages }`, with a depth cap of 10,000 (D-019). Event search also returns `totalCountCapped`: its count stops at 10,000 (D-051).
 - **Periods:** `from` and `to` (half-open `[from, to)`). Defaults and maximums are per endpoint, and responses echo `period`.
 - **Rate limits:** `429` with `Retry-After`. **Correlation:** `X-Correlation-ID` is echoed on responses, and `traceId` appears in errors.
@@ -423,22 +423,25 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | `endpoint` | ≤ 2,048 chars as sent, ≤ 300 after normalization (§7.3) |
 | `occurredAt` window | at most 5 min in the future, at most 7 days in the past (`Ingestion:MaxFutureSkew`, `Ingestion:MaxAge`) |
 | Ingestion rate per source | token bucket: 20 requests/s, burst 40, after authentication (D-045) |
-| Query rate per user | token bucket: 10 requests/s, burst 20 |
+| Request rate per person | token bucket over all endpoints for people: 10 requests/s, burst 40, after authorization (D-063) |
+| Duration of a request | 30 s, its database query included, then `504 timeout` (`RequestLimits:Timeout`, D-063) |
 | Paging depth | `page × pageSize ≤ 10,000` |
 
 ### 9.6 Audit and security events (F8, S9)
-- **Audited actions** (`audit_log.action`): `incident.status_changed`, `source.registered`, `source.disabled`, `source.enabled`, `source.revoked`, `source.key_created`, `source.key_revoked`, `user.provisioned`, `user.roles_changed`, `user.source_access_changed`, `user.disabled`, `user.enabled`, `bootstrap.super_administrator_applied`, `security.authentication_failed`, `security.access_denied`, `security.mfa_required`, `security.rate_limited`.
+- **Audited actions** (`audit_log.action`): `incident.status_changed`, `source.registered`, `source.disabled`, `source.enabled`, `source.revoked`, `source.key_created`, `source.key_revoked`, `user.provisioned`, `user.roles_changed`, `user.source_access_changed`, `user.disabled`, `user.enabled`, `bootstrap.super_administrator_applied`, `retention.cleanup` (written by the cleanup script, D-062), `security.authentication_failed`, `security.access_denied`, `security.mfa_required`, `security.rate_limited`.
 - Security failures are **aggregated in memory** per minute and per group (action, actor or presented key ID, target endpoint, reason, client IP) before they are written, so a flood of bad credentials can't become a flood of database writes (D-040). One row per group carries `occurrence_count`, the first time and the first correlation ID. At most 5,000 groups a minute are kept; the rest of that minute go into one anonymous overflow row per action. A hosted service writes finished minutes every 10 s and everything at shutdown, and keeps the data in memory if a write fails.
-- Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`; rate limiting: `rate limit exceeded` (actor: the source). The target of a denial is the endpoint as `METHOD /route/template`.
+- Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`; rate limiting: `rate limit exceeded` (actor: the source or the person). The target of a denial is the endpoint as `METHOD /route/template`.
 - Audit and security records never contain tokens, API keys, secrets or raw payloads. Tests enforce this.
 - **Reading them (D-061):** `GET /audit` filters on indexed columns (period, category, actor, target) and pages newest first, with the total capped at 10,000. `GET /security/activity` adds `occurrence_count` over the period into totals per action and the ten busiest actors and client addresses. Neither can change anything, and the application role has no `UPDATE` or `DELETE` on `audit_log` anyway (§6.4).
 - Sign-in failures at the identity provider stay in Keycloak's event log (D-059).
 
 ### 9.7 Confidentiality and integrity (S7)
-- TLS terminates at the operator's reverse proxy, with HSTS and forwarded headers configured. The connection to the database uses TLS outside local development.
+- TLS terminates at the operator's reverse proxy. `X-Forwarded-For` and `X-Forwarded-Proto` count only when they come from a proxy in `ReverseProxy:KnownProxies` or `KnownNetworks`; then security records show the real client, and HTTPS clients get `Strict-Transport-Security` (D-063).
+- The API refuses to start when a database connection string doesn't ask for TLS, unless `Database:RequireTls` is `false` (Development, Compose and tests).
+- Every response has `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Cross-Origin-Resource-Policy: same-origin`, a Content-Security-Policy that allows nothing, and `no-store`; the documentation pages keep scripts and caching. There is no `Server` header.
 - Secrets come from environment variables or a secret store, never from the repository. `.env` files are git-ignored, and `*.example` files are committed.
 - Only hashes of API keys are stored. Guidance on encrypting backups and restricting access to them is part of `OPERATIONS.md` (Step 10).
-- The STRIDE threat model is in Step 9.
+- **Retention (D-062):** periods and the controlled cleanup are in [DATA-RETENTION.md](DATA-RETENTION.md). **Threats:** [THREAT-MODEL.md](THREAT-MODEL.md) maps each one to its mitigation and test.
 
 ## 10. Cross-cutting concerns
 - **Configuration:** strongly typed options per area, validated on start (`ValidateOnStart`). Environment variables override files.

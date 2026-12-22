@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Mutation testing with Stryker.NET (docs/TESTING.md section 3.2): changes the code in small ways and checks that a
+    Mutation testing with Stryker.NET (docs/TESTING.md section 3.1): changes the code in small ways and checks that a
     unit test notices. Fails below a score of 80%.
 .DESCRIPTION
     Covers the Domain and Application projects, which hold the rules, with the unit tests. No Docker needed. Each

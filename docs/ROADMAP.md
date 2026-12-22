@@ -280,16 +280,16 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 
 ## Step 9: Privacy, retention and security hardening
 
-**Branch:** `step/09-hardening` · **Spec:** S4, S6, S7, S8, rule 9 · **Acceptance:** AC-20, AC-22 · **Pending decision:** P-001
+**Branch:** `step/09-hardening` · **Spec:** S4, S6, S7, S8, rule 9 · **Acceptance:** AC-20, AC-22 · **Decision:** P-001 → D-062
 
 **Tasks**
-- [ ] `docs/DATA-RETENTION.md`: retention per data type (events, incidents, audit, security records), legal holds, how cleanup will be controlled (the policy is MVP; automated cleanup is P3)
-- [ ] Threat model (STRIDE) in `docs/THREAT-MODEL.md`, with mitigations implemented or logged as issues
-- [ ] HTTPS/HSTS and forwarded-headers guidance; review of the CORS allowlist (the baseline exists since Step 1); security headers; database TLS settings; secrets handling guidance
-- [ ] Rate limits on query endpoints; request timeouts; paging-depth limits verified
-- [ ] Log hygiene verified (no tokens, keys or payloads in captured logs)
-- [ ] Dependency vulnerability gate in CI; optional container image scan
-- [ ] **Mutation testing** (Stryker.NET) on critical modules: score ≥ 80%
+- [x] `docs/DATA-RETENTION.md`: retention per data type (events, incidents, audit, security records), legal holds, how cleanup will be controlled (the policy is MVP; automated cleanup is P3)
+- [x] Threat model (STRIDE) in `docs/THREAT-MODEL.md`, with mitigations implemented or logged as issues
+- [x] HTTPS/HSTS and forwarded-headers guidance; review of the CORS allowlist (the baseline exists since Step 1); security headers; database TLS settings; secrets handling guidance
+- [x] Rate limits on query endpoints; request timeouts; paging-depth limits verified
+- [x] Log hygiene verified (no tokens, keys or payloads in captured logs)
+- [x] Dependency vulnerability gate in the build (`NuGetAudit`) and weekly in CI, Dependabot (first run once the remote exists, IS-002); the optional container image scan was left out (D-063)
+- [x] **Mutation testing** (Stryker.NET) on critical modules: score ≥ 80%
 
 **Tests:** functional (headers, CORS, limits) · secret-leak tests across logs · mutation report.
 

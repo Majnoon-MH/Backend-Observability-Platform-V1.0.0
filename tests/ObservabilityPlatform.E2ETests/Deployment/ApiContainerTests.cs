@@ -43,6 +43,8 @@ public sealed class ApiContainerTests(E2EEnvironment environment)
 
         response.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
         response.Headers.GetValues("X-Frame-Options").ShouldBe(["DENY"]);
+        response.Headers.GetValues("Cross-Origin-Resource-Policy").ShouldBe(["same-origin"]);
+        response.Headers.Contains("Server").ShouldBeFalse("nobody needs to know which server answers");
         response.Headers.GetValues("X-Correlation-ID").ShouldHaveSingleItem().ShouldNotBeNullOrWhiteSpace();
     }
 }

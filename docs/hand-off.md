@@ -103,7 +103,8 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | Paging | `?page=1&pageSize=50` (max 200; `page × pageSize ≤ 10,000`) returns `{ items, page, pageSize, totalCount, totalPages }`. Event search also returns `totalCountCapped`: when `true`, more than 10,000 events match; show "10,000+" |
 | Errors | RFC 9457 ProblemDetails: `type` (`urn:observability:problem:<code>`), **`code`**, `title`, `status`, `detail`, `traceId`, `correlationId`, and `errors: { field: [messages] }` for validation |
 | Correlation | Every response carries `X-Correlation-ID`. Show `traceId` and `correlationId` on error screens ("quote this to support") |
-| Rate limits | `429` with `Retry-After` (seconds). Back off; don't retry in a loop |
+| Rate limits | 10 requests per second per person, bursts of up to 40, over all endpoints together (since CP-09). Beyond that `429` with `Retry-After` (seconds). Back off; don't retry in a loop |
+| Duration | A request that takes longer than 30 s is cancelled and gets `504` with `timeout` (since CP-09) |
 | Body size | At most 64 KiB per request (`413 payload-too-large`); only ingestion accepts more |
 | Concurrency | Incident status changes send `expectedVersion`. A `409` with `concurrency-conflict` means someone else changed it first: reload and let the user retry |
 | Out of scope | Records outside your access return **`404`**, not `403`. Say "not found or you don't have access" |
@@ -124,6 +125,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | `invalid-status-transition` | 409 | Reload; only offer allowed transitions (§9) |
 | `payload-too-large`, `unsupported-media-type`, `method-not-allowed` | 413/415/405 | Treat as a front-end bug: log it with the `traceId` |
 | `rate-limited` | 429 | Wait `Retry-After`, then retry once |
+| `timeout` | 504 | "This took too long": offer to try again, and suggest a shorter period for searches and the summary. After a change, reload first: it may have been saved |
 | `internal-error`, `service-unavailable` | 500/503 | Generic error with `traceId`; never show raw details |
 
 ## 7. Permissions → UI
@@ -383,6 +385,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-20 | CP-06 | **Incidents are real:** `GET /api/v1/incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history` and `POST /incidents/{id}/status-changes` (§8; rules in §9; payloads in §10; D-055). Compared with the sketch: list responses are paged objects; details add `statusChangedAt`, `statusChangedBy` and `allowedNextStatuses`; `exceptionType`, `location`, `environment` and `endpoint` are `null` when unknown; the related-events list has `totalCountCapped`. Event list items now carry their `incidentId` for new exception events. The seed script also creates incidents. |
 | 2026-12-20 | CP-07 | **Summary metrics are real:** `GET /api/v1/metrics/summary` (§8, rules in §9, payload in §10; D-057, D-058). As sketched, plus: the default period ends at the next whole minute; `sourceId` narrows the summary to some of your sources; `refresh=true` recomputes; `p95Ms` is `null` without durations; ties among failing endpoints are ordered by name, byte by byte. |
 | 2026-12-22 | CP-08 | **User administration, audit and security views are real:** `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable`, `…/enable`, `GET /audit` and `GET /security/activity` (§8; rules in §9; payloads in §10; D-059 to D-061). Every planned MVP endpoint now exists. New dev user `e2e-newcomer` without any roles (§11), to try giving someone access; **recreate the local volume once** so that Keycloak imports it. |
+| 2026-12-22 | CP-09 | **Hardening (D-062, D-063):** new error code `timeout` (504, §6); people are rate-limited too (§6), so load a page's data in few requests and don't poll faster than every few seconds; new audit action `retention.cleanup` (category `Administration`, actor `System`, no target; `after` has the removed counts); `security.rate_limited` can now name a person. CORS allows `GET`, `POST` and `PUT` only, which is every method the API has. No other endpoint changed. |
 
 ## 14. Open requests (front-end → backend)
 

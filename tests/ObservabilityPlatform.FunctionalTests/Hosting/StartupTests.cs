@@ -40,6 +40,22 @@ public sealed class StartupTests(PostgresServerFixture server)
     }
 
     [Fact]
+    public async Task AllowedHosts_RefusesOtherHostNames()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await server.CreateDatabaseAsync(cancellationToken);
+        await using var factory = new FunctionalApiFactory(
+            database.ApplicationConnectionString, new Dictionary<string, string?> { ["AllowedHosts"] = "observability.example" });
+        using var client = factory.CreateClient();
+
+        using var expected = await client.GetAsync(new Uri("http://observability.example/health/live"), cancellationToken);
+        using var other = await client.GetAsync(new Uri("http://evil.example/health/live"), cancellationToken);
+
+        expected.StatusCode.ShouldBe(HttpStatusCode.OK);
+        other.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task ApplyMigrationsOnStartup_MigratesAnEmptyDatabaseAsTheOwnerBeforeServing()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

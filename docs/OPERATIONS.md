@@ -22,7 +22,8 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 
 | Setting | Value |
 |---|---|
-| `ConnectionStrings__Platform` | Required. The application role, e.g. `Host=db;Port=5432;Database=observability;Username=observability_app;Password=…` |
+| `ConnectionStrings__Platform` | Required. The application role, e.g. `Host=db;Port=5432;Database=observability;Username=observability_app;Password=…;SSL Mode=VerifyFull;Root Certificate=/certs/db-ca.pem` |
+| `Database__RequireTls` | `true` by default: the API doesn't start unless every connection string has `SSL Mode` `Require`, `VerifyCA` or `VerifyFull` (D-063). `VerifyFull` also checks that it talks to the right server. Set `false` only when PostgreSQL is reachable solely over a private network on the same host, as in Docker Compose. |
 | `ConnectionStrings__PlatformMigrations` | Only with migrate-on-startup: the owner role. Without it, migrations use `Platform`, which fails for `observability_app` (it can't create tables). |
 | `Database__ApplyMigrationsOnStartup` | `true` in Development and Compose only. Production applies the script below. |
 
@@ -91,6 +92,33 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 - Refused requests are written to `audit_log` by a background service every 10 seconds, one row per minute and group with `occurrence_count`, and everything left at shutdown. A crash can lose the counts of the last minute or so; the audit of changes is not affected.
 - Warning `111` ("Writing security audit rows or key usage failed") means the database refused the write; the data stays in memory and the next run retries.
 
+### 2.4 Behind a reverse proxy (D-063)
+
+The API speaks plain HTTP and expects a reverse proxy (nginx, Caddy, Traefik, a cloud load balancer) in front of it that terminates TLS.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ReverseProxy__KnownProxies__0..n` | none | IP addresses of the proxies whose `X-Forwarded-For` and `X-Forwarded-Proto` are believed |
+| `ReverseProxy__KnownNetworks__0..n` | none | The same for whole networks, e.g. `172.18.0.0/16` |
+| `ReverseProxy__ForwardLimit` | `1` | How many proxies stand in a row (1 to 10) |
+| `AllowedHosts` | `*` | Set it to the public host name, e.g. `observability.example.com`; other `Host` values then get `400`. Health probes and smoke checks must use that name too, or list theirs as well, separated by `;` |
+| `RequestLimits__Timeout` | `00:00:30` | How long a request may take (1 s to 10 min) before it gets `504` |
+| `RateLimits__People__TokenLimit`, `__TokensPerPeriod`, `__ReplenishmentPeriod` | `40`, `10`, `00:00:01` | Requests per signed-in person: burst, and how many come back every period |
+
+The proxy must:
+1. Redirect HTTP to HTTPS, and offer TLS 1.2 or newer.
+2. Append the client's address to `X-Forwarded-For` and set `X-Forwarded-Proto`. Without the settings above, security records show the proxy's address for everyone, and browsers don't get `Strict-Transport-Security`.
+3. Limit requests per client address. The API's own limits apply to known people and sources; floods without valid credentials are the proxy's job.
+4. Allow bodies of 5 MiB for ingestion (§3.1) and wait longer than `RequestLimits__Timeout` for an answer, e.g. 40 s.
+
+Don't publish the API's own port to the internet. A database command stops after 30 s (Npgsql's default); when `RequestLimits__Timeout` is longer than that, add `Command Timeout=<seconds>` to the connection string.
+
+### 2.5 Secrets
+
+- Pass secrets (connection strings, with their passwords) as environment variables or from a secret store. Never put them into `appsettings.json`, an image or the repository.
+- Give each environment its own passwords, and change them when someone who knew them leaves. Reporting applications' keys are created and revoked in the platform; the platform can't show a key again.
+- Startup errors name the broken setting but never quote a connection string.
+
 ## 3. Event ingestion
 
 ### 3.1 Limits and settings (ARCHITECTURE §9.5)
@@ -134,3 +162,7 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 
 - Each API instance keeps its own in-memory cache (D-058). A summary can be up to `CacheSeconds` old; its `generatedAt` and `fromCache` say so, and `refresh=true` computes it again.
 - The three aggregates read every event of the period (counts can't stop early). Measured times are in ARCHITECTURE §7.6; Step 10 checks the targets of ARCHITECTURE §11.
+
+## 5. Retention and cleanup
+
+Periods, legal holds and the monthly procedure are in [DATA-RETENTION.md](DATA-RETENTION.md). In short: copy `properties/scripts/retention-cleanup.sql`, fill in who approved it and any holds, run it as the database owner to see the numbers, then change its last line to `COMMIT` and run it again. Nothing is removed unless someone does this.
