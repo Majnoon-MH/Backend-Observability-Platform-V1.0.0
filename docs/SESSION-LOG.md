@@ -14,6 +14,22 @@ Template:
 
 ---
 
+## 2026-12-22: Session 8 · PC MEH-D · Step 9 → CP-09 · branch step/09-hardening
+
+**Done**
+- **Policies:** DATA-RETENTION (events 90 days, incidents 400 days, audit 7 years; D-062) with a cleanup script that is a rehearsal until someone changes its last line; THREAT-MODEL (STRIDE); tests keep both documents true.
+- **Hardening (D-063):** limits per person, request timeouts (`504 timeout`), reverse-proxy trust, HSTS and `Cross-Origin-Resource-Policy`, no `Server` header, TLS to the database by default, host names, log hygiene proven by tests, weekly CI checks and Dependabot.
+- **Mutation testing (D-064):** `mutation.ps1`; Domain 90.83%, Application 85.47%. The survivors showed real gaps, now tested: nested secrets, values of exactly the maximum length, a profile change together with a later visit.
+- The laptop restarted in the middle; nothing was lost (IS-042).
+
+**State at end:** see CP-09 in the ROADMAP: every tier green, every gate met; merged and tagged `cp-09` locally.
+
+**Next:** Step 10 on `step/10-release`, without questions.
+
+**Open questions for the user** (none blocks the work): confirm the retention periods with legal before production; the older ones are in sessions 5 to 7.
+
+---
+
 ## 2026-12-22: Session 7 · PC MEH-D · Step 8 → CP-08 · branch step/08-admin-audit
 
 **Done**

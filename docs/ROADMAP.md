@@ -12,10 +12,10 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 9, Privacy, retention and security hardening (⬜ starting) |
-| **Branch** | `step/09-hardening` (from `main` after CP-08) |
-| **Last checkpoint** | CP-08 (2026-12-22, tag `cp-08`, local only) |
-| **Next action** | Step 9's tasks below, with P-001's Recommended answer (events 90 days, incidents 400 days, audit 7 years; configurable). The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4, 6 and 7): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031; unit tests can run next to it). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Step** | 10, Release readiness (⬜ starting) |
+| **Branch** | `step/10-release` (from `main` after CP-09) |
+| **Last checkpoint** | CP-09 (2026-12-22, tag `cp-09`, local only) |
+| **Next action** | Step 10's tasks below, with P-003's Recommended answer (Docker Compose on one Linux VM behind a TLS reverse proxy). The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4, 6, 7 and 8): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031; unit tests can run next to it). New queries use `WithinScope` and `SourceFilter` (D-048). |
 | **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081. On a PC whose Compose volume predates CP-03, recreate it once (README step 5); for the new dev user `e2e-newcomer` (CP-08) too. |
 
 ---
@@ -33,7 +33,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ✅ | CP-06 |
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ✅ | CP-07 |
 | 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ✅ | CP-08 |
-| 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ⬜ | CP-09 |
+| 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ✅ | CP-09 |
 | 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ⬜ | CP-10 = **MVP ready** |
 
 **Front-end (P1, separate agent).** It can start after **CP-00** from `hand-off.md` (planned contract, with mock data). Real integration unlocks step by step: **CP-03** sign-in, `/me` and source admin; **CP-05** events; **CP-06** incidents; **CP-07** metrics; **CP-08** users, audit and security.
@@ -293,11 +293,13 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 
 **Tests:** functional (headers, CORS, limits) · secret-leak tests across logs · mutation report.
 
-**Checkpoint CP-09**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: — · Mutation score: —
-- Notes: —
+**Checkpoint CP-09**: ✅ reached
+- Date: 2026-12-22 · Tag: `cp-09` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,377/1,377 · integration 173/173 · functional 462/462 · e2e 33/33 · smoke 7/7 against the Compose stack · no package with a known vulnerability.
+- Coverage: overall line 99.93% / branch 98.31% · critical Domain 100.00% / 99.66% · Ingestion 100.00% / 98.35% · Incidents 100.00% / 98.77% · Identity and access 99.90% / 96.49% · Audit writer 99.76% / 98.91% (gates 85/80, critical 95/90).
+- Mutation score (gate 80%): Domain 90.83% · Application 85.47%. Most survivors are message texts, changes that make no difference, or static tables the tool can't switch (TESTING §3.1).
+- Exit criteria checked: every table has a retention rule and the cleanup script's periods are the documented ones; the script is delivered as a rehearsal, needs an approver, honours legal holds and leaves an audit entry (rehearsed on the Compose database with 1,002,017 events as the owner, who isn't a superuser: it listed 118,949 events and changed nothing); people are limited to 40 requests at once and 10 per second, slow requests end with `504`; forwarded headers count only from configured proxies; a database connection without TLS stops the API unless it is allowed explicitly; production logs hold no payloads, search terms, notes or names; every test named in the threat model exists.
+- Notes: D-062 (resolves P-001), D-063 and D-064 were decided by Claude (the user's standing instruction); **the retention periods need a legal check before production**. Mutation testing led to 25 new unit tests and removed a flag in ingestion that could never matter. IS-042 to IS-044 logged. Contract: new code `timeout` (504), `429` on every signed-in endpoint (hand-off §13).
 
 ---
 

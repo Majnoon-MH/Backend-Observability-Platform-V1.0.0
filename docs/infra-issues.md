@@ -15,6 +15,7 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-044 | A failed build went unnoticed because its output was piped into `tail`, so the unit tests that followed ran on the previous binaries and passed | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
 | IS-043 | A new retention test expected the database owner to be called `observability`; in the test container it is `postgres` | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 9 · MEH-D |
 | IS-042 | A PC restart stopped a mutation run and an integration run; the integration run left its PostgreSQL container behind | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
 | IS-041 | After the NuGet cache moved to D:, `reportgenerator` failed ("Run dotnet tool restore…") although `dotnet tool restore` succeeded, so `coverage.ps1` stopped before the gates | Env | Medium | Fixed (2026-12-22) | 2026-12-22 · Step 8 · MEH-D |
@@ -60,6 +61,13 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-044: A piped build hid its failure
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 9, PC `MEH-D`
+- **Symptom:** `dotnet build … | tail && dotnet test --no-build` reported 1,352 passing tests right after a compile error; the new tests were missing from the count.
+- **Root cause:** In a shell, a pipeline has the exit code of its last command, here `tail`.
+- **Fix:** `set -o pipefail` before such commands. The project's own scripts aren't affected: `Invoke-Native` checks every exit code.
+- **Prevention:** Compare the number of tests with the expected one before trusting a result.
 
 ### IS-043: Wrong owner name in a retention test
 - **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-22, before commit) · **Found:** 2026-12-22, Step 9
