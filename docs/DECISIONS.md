@@ -80,6 +80,8 @@ Every technical and product decision for this project is recorded here, so that 
 | D-062 | Data retention and controlled cleanup | Events 90 days, incidents 400 days after last seen, audit and security records 7 years (resolves P-001); a manual, audited cleanup script run by the database owner, a rehearsal by default, with legal holds; nothing is deleted automatically | Recommended · Cleanest | Claude | Accepted |
 | D-063 | Security hardening | Rate limit per person on every endpoint for people; 30 s request timeout (`504 timeout`); forwarded headers only from configured proxies; HSTS; required database TLS unless switched off; weekly dependency check; STRIDE threat model | Recommended · Cleanest | Claude | Accepted |
 | D-064 | Mutation testing | Stryker.NET 5.2 on `Domain` and `Application` with the unit tests, score at least 80%, through `mutation.ps1`; weekly in CI, not on every push | Recommended · Fastest | Claude | Accepted |
+| D-065 | Production hosting | Docker Compose on one Linux VM: Traefik (TLS, the only published service, a limit per client address), API, Keycloak, PostgreSQL 18; schema applied by script; daily backups (resolves P-003) | Recommended · Fastest | Claude | Accepted |
+| D-066 | Published API contract | `docs/api/openapi.json` is the frozen `v1`; a test fails when the API serves anything else; schemas and failures are described exactly | Recommended · Cleanest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -87,7 +89,7 @@ Every technical and product decision for this project is recorded here, so that 
 |---|---|---|---|
 | ~~P-001~~ | ~~Retention periods for events, incidents, audit and security records~~ | Resolved by D-062 | 90 days / 400 days after last seen / 7 years (Recommended). The user can still overrule it; confirm with legal before production |
 | ~~P-002~~ | ~~Should Auditors see full exception details (stack traces)?~~ | Resolved by D-036 | No (least privilege); the user can still overrule it |
-| P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
+| ~~P-003~~ | ~~Production hosting target~~ | Resolved by D-065 | Docker Compose on one Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work) stays possible: the API is one stateless container |
 | ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
 | ~~P-005~~ | ~~Show Keycloak sign-in failures inside the platform's security view?~~ | Resolved by D-059 | They stay in Keycloak for the MVP; pulling them in through the Keycloak Admin API (Cleanest) can follow in Phase 2 |
 | P-006 | Browser token handling for the future front-end | Hand-off / P1 | Backend-for-Frontend with cookies, so tokens never reach browser JavaScript (Recommended · Cleanest). Front-end in the browser using PKCE with tokens kept in memory (Fastest). |
@@ -488,3 +490,22 @@ Every technical and product decision for this project is recorded here, so that 
 - **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 9) · **Labels:** Recommended · Fastest
 - **Decision:** `mutation.ps1` runs Stryker.NET on `Domain` and `Application` with the unit tests and fails below 80%. All mutators count, message texts included. It runs weekly in CI and before a checkpoint that changes these projects, not on every push, because it takes minutes per project.
 - **Rejected:** mutating `Infrastructure` and `Api` too (their proofs are integration and functional tests; each mutant would need PostgreSQL, which takes hours); ignoring string mutations (a better score without better tests).
+
+### D-065: Production hosting (resolves P-003)
+- **Status:** Accepted · **By:** Claude (the user's standing instruction) · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Fastest
+- **Decision:** `properties/docker/production/` is a complete stack for one Linux VM: Traefik, the API, Keycloak and PostgreSQL 18.
+  - Only the proxy publishes ports. PostgreSQL is on an internal network, so the connection to it stays without TLS (D-063 allows that only on the same host).
+  - **Traefik** ends TLS (certificates from Let's Encrypt or from files), redirects HTTP, limits requests per client address (100 per second, burst 200) and lets only `ADMIN_NETWORKS` reach Keycloak's admin console and `master` realm. It refuses encoded separators in paths and drops header names that imitate the forwarded ones.
+  - The proxy has a fixed address, the only one whose `X-Forwarded-*` the API and Keycloak believe.
+  - `production-realm.ps1` derives Keycloak's realm from the development one, without its users, test client, localhost addresses and reusable codes, so the sign-in rules exist once.
+  - The schema is applied by the idempotent script as the owner; the API never gets the owner's password.
+  - `backup.sh` dumps both databases daily and keeps at most 35 days, matching DATA-RETENTION.
+- **Consequences:** one server is one point of failure: when it is lost, the platform is down until a restore, and events since the last backup are gone. The API is stateless, so a second one, a managed PostgreSQL or Kubernetes can follow without changing it (ARCHITECTURE §12).
+- **Rejected:** Kubernetes (Cleanest at large scale; far more to operate for one small service); Caddy (simpler, but it has no built-in limit per client address, which THREAT-MODEL §3 leaves to the proxy); nginx (needs a separate tool for certificates).
+
+### D-066: Published API contract
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 10) · **Labels:** Recommended · Cleanest
+- **Decision:** `docs/api/openapi.json` is the contract, frozen as `v1` at CP-10. `OpenApiContractTests` compares it with what the API serves (without `servers`), so a change can't be made by accident; `openapi.ps1` publishes an intended one, together with a row in hand-off §13. Additions are allowed in `v1`; removing or changing something needs a new version.
+  - The document says what the API sends: numbers are numbers (not "number or string", ASP.NET Core's default), enums are typed strings, errors have `code`, `traceId` and `correlationId`, and every operation lists the failures that come from the shared pipeline (`401`, `403`, `429`, `504`).
+- **Consequences:** the front-end can generate its types from the file without running the backend.
+- **Rejected:** publishing at build time (a build that rewrites a tracked file hides changes instead of showing them); hand-written OpenAPI (drifts).

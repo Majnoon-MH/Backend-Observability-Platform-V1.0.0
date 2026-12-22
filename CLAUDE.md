@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The backend (C# / .NET 10) of a self-hosted **Backend Observability & Operations Platform**. Backend apps send events; the platform stores them safely, groups repeated exceptions into incidents with a review workflow, offers search and summary metrics, and enforces strict access control and audit. The product spec is `docs/Features.md`. The web front-end is built by a **separate agent** from `docs/hand-off.md`.
 
-**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since CP-03 people sign in with Keycloak tokens and sources with API keys (`GET /api/v1/me`, source administration); since CP-04 sources report events (`POST /api/v1/ingest/events`); since CP-05 people search and open events (`GET /api/v1/events`, `/events/{id}`, `/me/sources`); since CP-06 exception events are grouped into incidents at ingestion and people review them (`/api/v1/incidents…`); since CP-07 there is a summary (`/api/v1/metrics/summary`, HybridCache); since CP-08 administrators manage people (`/api/v1/admin/users…`) and read the audit log and refused requests (`/api/v1/audit`, `/api/v1/security/activity`); since CP-09 the API is hardened (limits per person, timeouts, proxy and TLS settings) and there is a retention policy with a controlled cleanup.
+**Current state:** check `docs/ROADMAP.md` → "▶ Current position". Since CP-03 people sign in with Keycloak tokens and sources with API keys (`GET /api/v1/me`, source administration); since CP-04 sources report events (`POST /api/v1/ingest/events`); since CP-05 people search and open events (`GET /api/v1/events`, `/events/{id}`, `/me/sources`); since CP-06 exception events are grouped into incidents at ingestion and people review them (`/api/v1/incidents…`); since CP-07 there is a summary (`/api/v1/metrics/summary`, HybridCache); since CP-08 administrators manage people (`/api/v1/admin/users…`) and read the audit log and refused requests (`/api/v1/audit`, `/api/v1/security/activity`); since CP-09 the API is hardened (limits per person, timeouts, proxy and TLS settings) and there is a retention policy with a controlled cleanup; **CP-10 is `v1.0.0`, the complete MVP**: the contract is frozen in `docs/api/openapi.json`, and there is a production stack in `properties/docker/production/`.
 
 ## Start of every session (work may continue on another PC)
 
@@ -42,6 +42,9 @@ powershell -File properties/scripts/mutation.ps1           # Stryker on Domain +
 powershell -File properties/scripts/seed.ps1               # realistic events in the Compose database (-Events, -Days; TESTING.md §8)
 dotnet run --project src/ObservabilityPlatform.Api          # API on the host at http://localhost:5080 (needs the Compose database)
 dotnet tool run dotnet-ef migrations add <Name> --project src/ObservabilityPlatform.Infrastructure --startup-project src/ObservabilityPlatform.Infrastructure --output-dir Persistence/Migrations   # then docs/CONVENTIONS.md §8.1
+powershell -File properties/scripts/openapi.ps1             # publish an intended contract change to docs/api/openapi.json (D-066)
+powershell -File properties/scripts/performance.ps1         # measure a seeded Compose stack against the targets (TESTING.md §9)
+powershell -File properties/scripts/production-realm.ps1 -WebOrigin https://…   # Keycloak realm for production (OPERATIONS §6)
 powershell -File properties/scripts/migrations-script.ps1   # idempotent SQL script, how production applies the schema (docs/OPERATIONS.md)
 ```
 
@@ -61,6 +64,8 @@ powershell -File properties/scripts/migrations-script.ps1   # idempotent SQL scr
 - **Incidents:** the key is `(source, environment, SHA-256(type | main location | endpoint))`, with line numbers stripped. Status machine: `New` → `Reviewed`/`Muted`/`Reopened`, changed only manually (D-002). A recurrence after review only bumps `occurrencesSinceReview`. Status changes use a dedicated `status_version` for optimistic concurrency (not `xmin`, because ingestion updates counters on the same row) and write history plus audit in the same transaction.
 - **Audit:** `audit_log` is append-only, enforced in PostgreSQL by triggers and grants, and written in the same transaction as the change. Security failures are aggregated per minute before being written. A new audited action needs a performer in `AuditTests` (functional), which proves that it is recorded and found.
 - **Hardening (D-063):** the endpoint conventions add the per-person rate limit; requests time out after `RequestLimits:Timeout` (`504 timeout`), so pass the cancellation token on; forwarded headers count only from `ReverseProxy` settings; `Database:RequireTls` is on by default and switched off explicitly in Development, Compose and tests. A new threat or endpoint type belongs in `docs/THREAT-MODEL.md`.
+- **Contract (D-066):** `docs/api/openapi.json` is frozen as `v1`: `OpenApiContractTests` fails on any difference. Only additions are allowed; publish them with `openapi.ps1` plus a hand-off §13 row.
+- **Production (D-065):** one Linux VM with Traefik in front (`properties/docker/production/`, OPERATIONS §6–8). `ProductionStackTests` guards it; rehearse a change by starting the stack, because file checks alone missed two defects (IS-045, IS-046).
 - **Retention (D-062):** a new table needs a row in `docs/DATA-RETENTION.md` (a unit test checks it). Cleanup is the manual `properties/scripts/retention-cleanup.sql`; the application never deletes.
 - **Metrics:** on-demand SQL (`percentile_cont` for p95) with a short HybridCache and `refresh=true`. Responses always echo the exact period.
 - **Persistence:** snake_case schema with `pk_/fk_/ix_/ux_/ck_` names; check constraints mirror the domain rules; foreign keys are `RESTRICT` (D-034). `audit_log` and `incident_status_changes` are append-only (trigger for the owner, no grant for the application role).
@@ -72,7 +77,7 @@ powershell -File properties/scripts/migrations-script.ps1   # idempotent SQL scr
 - Never use the EF in-memory provider or SQLite.
 - Coverage gates over merged unit + integration + functional runs: overall **≥ 85% line / ≥ 80% branch**; critical modules (Domain, ingestion validation and sanitization and writer, incident workflow, identity and access, API keys, audit writer) **≥ 95% / ≥ 90%**.
 - Must-have security tests: the authorization matrix (every endpoint × role), "no unprotected endpoint", IDOR checks, and secret-leak canaries (responses, database, audit, logs).
-- Every acceptance outcome `AC-01`…`AC-22` (Features §11) must map to a passing test in TESTING.md §7 before CP-10.
+- Every acceptance outcome `AC-01`…`AC-22` (Features §11) maps to a passing test in TESTING.md §7; `AcceptanceTraceabilityTests` checks that those tests exist.
 
 ## Packages
 

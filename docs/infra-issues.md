@@ -15,6 +15,9 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
+| IS-047 | A route check in the production rehearsal passed `--noproxy *` unquoted: the shell expanded it to file names, and the check hung | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 10 · MEH-D |
+| IS-046 | The production proxy started without any route: a comment in its configuration contained a template expression, which Traefik evaluates too | Bug | High | Fixed (2026-12-22, before release; found by the rehearsal) | 2026-12-22 · Step 10 · MEH-D |
+| IS-045 | The production proxy couldn't start ("Address already in use"): Keycloak, started first as documented, had been given its fixed address | Bug | High | Fixed (2026-12-22, before release; found by the rehearsal) | 2026-12-22 · Step 10 · MEH-D |
 | IS-044 | A failed build went unnoticed because its output was piped into `tail`, so the unit tests that followed ran on the previous binaries and passed | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
 | IS-043 | A new retention test expected the database owner to be called `observability`; in the test container it is `postgres` | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 9 · MEH-D |
 | IS-042 | A PC restart stopped a mutation run and an integration run; the integration run left its PostgreSQL container behind | Env | Low | Fixed (2026-12-22) | 2026-12-22 · Step 9 · MEH-D |
@@ -61,6 +64,26 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 | IS-001 | Docker engine not running, so container-based tests and Compose can't run | Env | Medium | Fixed (2026-12-19) | 2026-12-19 · Step 0 · MEH-D |
 
 ## Details
+
+### IS-047: An unquoted star stopped a check
+- **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 10, PC `MEH-D`
+- **Symptom:** A shell check of the rehearsal's routes ran into its time limit; `curl` tried to download addresses named after local files.
+- **Root cause:** `curl $OPTIONS` with `--noproxy *` inside an unquoted variable: the shell replaces `*` with the names in the folder.
+- **Fix:** The check quotes it (`--noproxy '*'`). No project file was affected.
+
+### IS-046: The production proxy loaded no routes
+- **Type:** Bug · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, production rehearsal
+- **Symptom:** Traefik ran, but every request got `404`; its log said `template: /etc/traefik/dynamic.yaml:1: unexpected <.> in operand`.
+- **Root cause:** Traefik runs its configuration file through Go templates before reading the YAML, comments included. The first comment showed the template syntax as an example.
+- **Fix:** Reworded the comment. `ProductionStackTests.TheProxyRoutes_HaveNoTemplateExpressionInAComment` keeps it so, and OPERATIONS §6.4 says to look for `ERR` lines.
+- **Verification:** The rehearsal's routes, smoke tests and sign-in work.
+
+### IS-045: The proxy's fixed address was taken
+- **Type:** Bug · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 10, production rehearsal
+- **Symptom:** `docker compose up -d` failed with `failed to set up container networking: Address already in use`.
+- **Root cause:** The API and Keycloak trust forwarded addresses only from `172.30.90.2`, the proxy's fixed address. Docker gives automatic addresses from the start of the same range, so Keycloak, started first, got it. That would also have made Keycloak a trusted proxy.
+- **Fix:** Automatic addresses come from the upper half of the network (`ip_range`). A unit test checks both.
+- **Verification:** Starting in the documented order works; the containers got `.129` and `.130`, the proxy `.2`.
 
 ### IS-044: A piped build hid its failure
 - **Type:** Env · **Severity:** Low · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 9, PC `MEH-D`

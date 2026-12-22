@@ -2,7 +2,7 @@
 
 A self-hosted service that collects operational events from backend applications, turns repeated failures into trackable incidents, and gives teams a clear place to investigate and review them, with security and privacy built in.
 
-> **Status: every MVP feature works and is tested; release readiness (Step 10) is in progress.** Applications report events, repeated failures become incidents that people review, and there are search, summary metrics, user administration, an audit log and a security view. The web front-end is a separate project. Exact progress: [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: `v1.0.0`, the complete MVP ([release notes](docs/CHANGELOG.md)).** Applications report events, repeated failures become incidents that people review, and there are search, summary metrics, user administration, an audit log and a security view. The web front-end is a separate project that builds on [docs/hand-off.md](docs/hand-off.md) and the [API contract](docs/api/openapi.json).
 
 ## Tech at a glance
 
@@ -34,6 +34,10 @@ powershell -File properties/scripts/test.ps1 -Tier all
 docker compose -f properties/docker/compose.yaml up -d --build --wait   # API :8080, Keycloak :8081, PostgreSQL :5432
 powershell -File properties/scripts/seed.ps1                            # optional: 100,000 realistic events to search
 ```
+
+## Running it in production
+
+[docs/OPERATIONS.md](docs/OPERATIONS.md), section 6: Docker Compose on one Linux VM, with TLS, backups and upgrades.
 
 ## For agents
 

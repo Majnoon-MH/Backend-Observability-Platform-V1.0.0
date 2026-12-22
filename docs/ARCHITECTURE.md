@@ -33,17 +33,19 @@ flowchart LR
 ```mermaid
 flowchart TB
     subgraph host["Self-hosted environment (Docker Compose)"]
-        proxy["TLS reverse proxy<br/>(provided by the operator)"]
+        proxy["proxy container (Traefik)<br/>TLS, limit per client address"]
         api["api container<br/>non-root, chiseled runtime"]
         kc["keycloak container<br/>realm: observability"]
         pg[("postgres container<br/>databases: observability, keycloak")]
     end
     proxy --> api
     proxy --> kc
+    api -- "signing keys, HTTPS" --> proxy
     api --> pg
     kc --> pg
 ```
 
+- **Production** is the same set of containers on one Linux VM behind Traefik, the only published service (D-065, `properties/docker/production/`, [OPERATIONS §6](OPERATIONS.md)). PostgreSQL is on an internal network.
 - In development and tests, Compose (`properties/docker/compose.yaml`) runs PostgreSQL, Keycloak (with a realm import) and the API. Test suites start their own containers with Testcontainers.
 - **Two database roles (D-030).** The API connects as `observability_app` (`ConnectionStrings:Platform`), which has only the table privileges in §6.3: no DDL, no `DELETE` outside the role and scope link tables, and only `INSERT, SELECT` on the append-only tables. Migrations run as the schema owner `observability` (`ConnectionStrings:PlatformMigrations`, used once at startup and not pooled), or in production as the idempotent script applied by an operator (D-023, [OPERATIONS.md](OPERATIONS.md)). Only these two roles may connect to the platform database.
 - **The API holds no state.** All state is in PostgreSQL. Rate-limit counters and caches are in memory, so one instance is the MVP assumption (§12).
@@ -67,6 +69,7 @@ tests/
 properties/docker/
   Dockerfile                             API image (build context = repository root)
   compose.yaml                           API + PostgreSQL + Keycloak for development
+  production/                            the production stack: Traefik, API, Keycloak, PostgreSQL, backup (D-065)
 ```
 
 **Dependency rule** (checked by architecture tests):

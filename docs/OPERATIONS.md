@@ -1,6 +1,6 @@
 # Operations
 
-How to run the platform's backend. **Started in Step 2 with the database section; Step 3 added authentication and the first administrator.** Step 10 completes it: deploy, configure, upgrade, back up and restore, rotate keys, bootstrap an administrator, run smoke tests ([ROADMAP](ROADMAP.md#step-10-release-readiness-mvp-acceptance)).
+How to run the platform's backend. Sections 1 to 5 explain each part and its settings; **section 6 puts them together for production on one server**, section 7 covers backup and restore, and section 8 rotating keys and passwords. Sections 6 and 7 were rehearsed on 2026-12-22 with exactly these commands ([ROADMAP](ROADMAP.md), CP-10).
 
 ## 1. Database
 
@@ -94,7 +94,7 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 
 ### 2.4 Behind a reverse proxy (D-063)
 
-The API speaks plain HTTP and expects a reverse proxy (nginx, Caddy, Traefik, a cloud load balancer) in front of it that terminates TLS.
+The API speaks plain HTTP and expects a reverse proxy in front of it that terminates TLS. The production stack (§6) brings Traefik, configured as described here; the settings below are for another proxy (nginx, Caddy, a cloud load balancer).
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -166,3 +166,100 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 ## 5. Retention and cleanup
 
 Periods, legal holds and the monthly procedure are in [DATA-RETENTION.md](DATA-RETENTION.md). In short: copy `properties/scripts/retention-cleanup.sql`, fill in who approved it and any holds, run it as the database owner to see the numbers, then change its last line to `COMMIT` and run it again. Nothing is removed unless someone does this.
+
+## 6. Production on one server (D-065)
+
+`properties/docker/production/` holds a complete stack for one Linux VM: Traefik (TLS, the only published service), the API, Keycloak and PostgreSQL 18.
+
+### 6.1 What you need
+
+- A Linux VM with Docker Engine and Docker Compose v2: 2 CPUs and 4 GB of memory to start, 4 CPUs and 8 GB for millions of events a month. About 0.7 GB of disk per million events, plus room for backups.
+- Two DNS names that point to it: one for the API (`observability.example.com`) and one for signing in (`id.example.com`). Ports 80 and 443 open; nothing else.
+- A container registry the VM can read, and a workstation with this repository, .NET 10 and Docker.
+
+### 6.2 First deployment
+
+On the workstation:
+
+1. Build the image from a released tag and push it: `docker build -f properties/docker/Dockerfile -t <registry>/observability-platform-api:1.0.0 .`, then `docker push <registry>/observability-platform-api:1.0.0`.
+2. Write the schema script: `powershell -File properties/scripts/migrations-script.ps1` (§1.2).
+3. Write the realm: `powershell -File properties/scripts/production-realm.ps1 -WebOrigin https://dashboard.example.com`. It keeps the sign-in rules of the development realm and removes everything that is only for development.
+4. Copy `properties/docker/postgres/`, `properties/docker/production/` and `artifacts/migrations/observability-schema.sql` to the VM, for example to `/opt/observability/`, keeping `postgres/` and `production/` side by side.
+
+On the VM, in `/opt/observability/production`:
+
+5. `sh init-env.sh` creates `.env` with random passwords, readable only by you. Set the image, the names, `TLS_SOURCE` and `ADMIN_NETWORKS` in it. Keep a copy of `.env` in your password store: the backups are useless without these passwords.
+6. Start the database and Keycloak, then apply the schema as its owner:
+   ```sh
+   docker compose up -d --wait postgres keycloak
+   docker compose exec -T postgres psql -q -U observability -d observability -v ON_ERROR_STOP=1 < ../observability-schema.sql
+   docker compose up -d --wait
+   ```
+7. Open `https://<IDENTITY_HOST>/admin` from a network in `ADMIN_NETWORKS`, sign in with `KEYCLOAK_ADMIN` and its password, create a personal administrator in the `master` realm, and delete the first one.
+8. In the realm `observability`, create the first person, add them to the group `platform-admins`, and copy their user ID to `SUPER_ADMINISTRATOR_SUBJECT` in `.env`. Run `docker compose up -d` again. They become SuperAdministrator at their first sign-in (§2.2).
+9. Check the deployment (§6.4), and set up the daily backup (§7).
+
+### 6.3 Certificates
+
+| `TLS_SOURCE` | What happens |
+|---|---|
+| `letsencrypt` (default) | Traefik gets and renews certificates by itself. Port 443 must be reachable from the internet, and `ACME_EMAIL` set. |
+| `file` | Put the certificate with its chain in `certs/tls.crt` and its key in `certs/tls.key`; both names must be in it. After replacing them: `docker compose restart proxy`. |
+
+With a **private CA**, also put its certificate in `certs/ca.pem` and add the second file to every command: `docker compose -f compose.yaml -f compose.private-ca.yaml …` (or set `COMPOSE_FILE=compose.yaml:compose.private-ca.yaml` in `.env`). The API reads Keycloak's signing keys over HTTPS and must trust that CA.
+
+### 6.4 Checking a deployment
+
+`powershell -File properties/scripts/smoke.ps1 -BaseUrl https://observability.example.com` from any machine with the repository that trusts the certificate. It waits for `/health/ready` and runs the smoke tests; without credentials they only read (§3.3 adds the round trip with a smoke source). Then look at `docker compose ps` and `docker compose logs --since 10m proxy api`: the proxy must log no `ERR` line.
+
+| Request from outside `ADMIN_NETWORKS` | Expected |
+|---|---|
+| `http://<PUBLIC_HOST>/api/v1/me` | `301` to HTTPS |
+| `https://<PUBLIC_HOST>/api/v1/me` | `401` with `Strict-Transport-Security` |
+| `https://<IDENTITY_HOST>/realms/observability/.well-known/openid-configuration` | `200`; `issuer` is `https://<IDENTITY_HOST>/realms/observability` |
+| `https://<IDENTITY_HOST>/admin/` and `/realms/master/…` | `403` |
+
+After a few refused requests, `GET /api/v1/security/activity` must show the callers' real addresses, not the proxy's.
+
+### 6.5 Upgrading
+
+1. Read the version's entry in [CHANGELOG.md](CHANGELOG.md), and the migration notes (§1.2) for anything that needs a quiet window.
+2. Back up: `sh backup.sh` (§7).
+3. Apply the new version's schema script as in §6.2 step 6. It runs only what is missing.
+4. Set the new `API_IMAGE` in `.env`, run `docker compose up -d --wait`, and check the deployment (§6.4).
+
+**Going back:** set the old `API_IMAGE` and run `docker compose up -d`. The API reports ready with a newer schema as long as the release notes say that the older version works with it. Otherwise restore the backup from step 2; events received since then are lost.
+
+## 7. Backup and restore
+
+`sh backup.sh` writes `observability-<time>.dump` and `keycloak-<time>.dump`, checks that each can be read, and removes the ones older than `BACKUP_KEEP_DAYS` (14 by default, at most 35 so that deleted data leaves the backups too: [DATA-RETENTION.md](DATA-RETENTION.md)). `BACKUP_DIR` chooses the folder. Run it daily, and copy the archives, **encrypted**, to another machine: they hold everything the platform stores.
+
+```
+15 3 * * * cd /opt/observability/production && sh backup.sh >> backup.log 2>&1
+```
+
+**Restoring** replaces both databases with the state of the backup. On a new server, do §6.2 up to `docker compose up -d --wait postgres` first, with the saved `.env`.
+
+```sh
+docker compose stop api keycloak
+for database in observability keycloak; do
+  docker compose exec -T postgres pg_restore -U postgres -d postgres --clean --if-exists --create --exit-on-error < backups/$database-<time>.dump
+done
+docker compose up -d --wait
+```
+
+The archives carry their owners and privileges, so nothing else needs to be set up again. Practise it now and then on another machine: a backup that was never restored is only a hope.
+
+## 8. Rotating keys and passwords
+
+| What | How | Interruption |
+|---|---|---|
+| A reporting application's key | Create a second key for the source (`POST /api/v1/admin/sources/{id}/keys`), configure it in the application, watch the new key's `lastUsedAt`, then revoke the old one. A leaked key: revoke first. | None, unless it is revoked first |
+| `PLATFORM_APP_DB_PASSWORD` | `docker compose exec postgres psql -U postgres -c "\password observability_app"`, the same value in `.env`, then `docker compose up -d api` | Seconds |
+| `PLATFORM_DB_PASSWORD` | `\password observability` and `.env`. Only people applying migrations use it. | None |
+| `KEYCLOAK_DB_PASSWORD` | `\password keycloak`, `.env`, `docker compose up -d keycloak` | Signing in stops for about a minute; people already signed in can go on until their token ends |
+| `POSTGRES_PASSWORD` | `\password postgres` and `.env` | None |
+| Keycloak's signing keys | Admin console, realm `observability`, Realm settings, Keys: add a provider with a higher priority. Keycloak signs new tokens with it, and the API reads the new key when it first sees it. Remove the old provider after an hour. After a leak, remove it at once: everyone signs in again. | None |
+| Certificates | §6.3 | None to seconds |
+
+Changing `.env` alone changes no password in PostgreSQL: it reads those values only when its volume is created.

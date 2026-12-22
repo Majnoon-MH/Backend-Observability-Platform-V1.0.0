@@ -188,9 +188,10 @@ Each acceptance outcome must be proven by at least one passing test before CP-10
 powershell -File properties/scripts/seed.ps1                         # 100,000 events over the last 30 days
 powershell -File properties/scripts/seed.ps1 -Events 1000000         # about 4 minutes on the main dev PC
 powershell -File properties/scripts/seed.ps1 -Days 7 -RandomSeed 0.7 # another, still repeatable, data set
+powershell -File properties/scripts/seed.ps1 -Days 3 -SkipDays 27    # days 30 to 27 ago: build a long history in several runs, oldest first
 ```
 
 - **What it creates:** three sources with fixed IDs (`Seed Orders API` `0193f000-5eed-7000-8000-000000000001`, `Seed Payments API` `…0002`, `Seed Inventory Worker` `…0003`; registered by a fixed seeder ID, no API keys) and events with a daily traffic shape, severities about 80/12/7/1 %, realistic endpoints, HTTP statuses, durations, error categories, exceptions on most failures, correlation IDs and a few redactions. The same `-RandomSeed` gives the same data; each run adds new events.
-- **Searching them:** sign in as `e2e-operator` (all sources) and call `GET /api/v1/events`, for example `?sourceId=0193f000-5eed-7000-8000-000000000002&severity=Critical&from=…`. Exception events have no incident until Step 6.
+- **Searching them:** sign in as `e2e-operator` (all sources) and call `GET /api/v1/events`, for example `?sourceId=0193f000-5eed-7000-8000-000000000002&severity=Critical&from=…`. Their exception events are grouped into incidents, as at ingestion.
 - **Removing them:** `docker compose -f properties/docker/compose.yaml down -v` resets the whole local database. The rows are ordinary test data and never leave the local volume.
 - The integration plan tests run the same SQL file (60,000 events), so a change to it is checked by `TheSeed_StoresWhatThePlatformWouldStore`.

@@ -3,6 +3,7 @@
 -- Optional settings, read from the session (SET them before running this file, as properties/scripts/seed.ps1 does):
 --   seed.events   how many events to add (default 100000)
 --   seed.days     spread over the last N days (default 30, the longest searchable period)
+--   seed.skip     end that period N days ago instead of now (default 0): several runs then build one long, ordered history
 --   seed.random   the random seed, between -1 and 1 (default 0.42); the same seed gives the same data
 --
 -- It registers three sources named "Seed ..." (once, reused on later runs) and adds new events on every run: their
@@ -16,14 +17,15 @@ DO $seed$
 DECLARE
     event_count integer := coalesce(nullif(current_setting('seed.events', true), '')::integer, 100000);
     day_count integer := coalesce(nullif(current_setting('seed.days', true), '')::integer, 30);
+    skip_days integer := coalesce(nullif(current_setting('seed.skip', true), '')::integer, 0);
     random_seed double precision := coalesce(nullif(current_setting('seed.random', true), '')::double precision, 0.42);
     run_id text := to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYYMMDD"T"HH24MISS');
     seeder uuid := '0193f000-5eed-7000-8000-000000000000';
     source_ids uuid[];
     added bigint;
 BEGIN
-    IF event_count < 1 OR day_count < 1 THEN
-        RAISE EXCEPTION 'seed.events and seed.days must be 1 or more.';
+    IF event_count < 1 OR day_count < 1 OR skip_days < 0 THEN
+        RAISE EXCEPTION 'seed.events and seed.days must be 1 or more, and seed.skip 0 or more.';
     END IF;
 
     PERFORM setseed(random_seed);
@@ -61,7 +63,7 @@ BEGIN
         SELECT draw.*,
                CASE WHEN r_source < 0.5 THEN 1 WHEN r_source < 0.8 THEN 2 ELSE 3 END AS source_no,
                CASE WHEN r_severity < 0.80 THEN 0 WHEN r_severity < 0.92 THEN 1 WHEN r_severity < 0.99 THEN 2 ELSE 3 END AS severity,
-               now() - interval '2 seconds' - (r_time * day_count) * interval '1 day' + (step - 1) * interval '350 milliseconds' AS occurred_at,
+               now() - interval '2 seconds' - (skip_days + r_time * day_count) * interval '1 day' + (step - 1) * interval '350 milliseconds' AS occurred_at,
                CASE WHEN r_environment < 0.70 THEN 'production' WHEN r_environment < 0.95 THEN 'staging' ELSE '' END AS environment
         FROM draw
     ),
