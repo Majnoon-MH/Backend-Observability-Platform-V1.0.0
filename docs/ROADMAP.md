@@ -12,11 +12,11 @@ This is the single source of truth for **what is done, what is next, and where t
 
 | | |
 |---|---|
-| **Step** | 8, Administration, audit and security visibility (🟨 in progress, **nothing committed yet**) |
-| **Branch** | `step/08-admin-audit` (exists; the work is uncommitted in the working tree) |
-| **Last checkpoint** | CP-07 (2026-12-20, tag `cp-07`, local only) |
-| **Next action** | **First free space on drive C: (IS-037)**, then check `docker info` and run `dotnet build`. Step 8 state: privilege rules (`PrivilegeRules`, `DomainError.Forbidden`), user administration (handlers, `UserQueries`, the advisory lock in `PlatformUserRepository`, the unit of work committing an open transaction), `GET /audit` and `GET /security/activity` (`AuditQueries`), endpoints and registrations are written and build; unit tests pass (1,277). Integration tests `Administration/UserAdministrationTests.cs` and `Audit/AuditQueriesTests.cs` are written but not yet built or run. Still to do: run them; functional tests (user administration, audit, security activity, audit completeness, 8 matrix rows); E2E Workflow D (needs a dedicated dev-realm user to disable); D-059 (P-005: keep Keycloak sign-in failures in Keycloak, Fastest, the MVP scope), D-060, D-061; docs; checkpoint CP-08. The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4 and 6): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (after a restart, start Docker Desktop: IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031). New queries use `WithinScope` and `SourceFilter` (D-048). |
-| **Blockers** | **IS-037: drive C: of PC MEH-D is full**, so Docker Desktop's engine stopped answering and no command can run (Claude Code's temporary files are on C:). IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081 (Windows reserved the defaults). On a PC whose Compose volume predates CP-03, recreate it once (README step 5). |
+| **Step** | 9, Privacy, retention and security hardening (⬜ starting) |
+| **Branch** | `step/09-hardening` (from `main` after CP-08) |
+| **Last checkpoint** | CP-08 (2026-12-22, tag `cp-08`, local only) |
+| **Next action** | Step 9's tasks below, with P-001's Recommended answer (events 90 days, incidents 400 days, audit 7 years; configurable). The user asked for all remaining steps to run without questions (SESSION-LOG sessions 4, 6 and 7): decide with the Recommended option, record it in DECISIONS, and save only critical questions. Docker must be running for the integration, functional and E2E tiers (IS-028); build the API image once before E2E (IS-020), write long runs to a log file (IS-023), and run one Docker-heavy job at a time (IS-031; unit tests can run next to it). New queries use `WithinScope` and `SourceFilter` (D-048). |
+| **Blockers** | None. IS-002 (no remote) is deferred by the user: work stays local and is pushed to GitHub later. IS-007: on PC MEH-D the Compose ports are PostgreSQL 15432, API 18080 and Keycloak 18081. On a PC whose Compose volume predates CP-03, recreate it once (README step 5); for the new dev user `e2e-newcomer` (CP-08) too. |
 
 ---
 
@@ -32,7 +32,7 @@ This is the single source of truth for **what is done, what is next, and where t
 | 5 | Event investigation (search and details) | F2, F3, Workflow B | M | ✅ | CP-05 |
 | 6 | Incident grouping and review workflow | F4, F5, Workflows B and C, rules 1–5 | L | ✅ | CP-06 |
 | 7 | Operational summary metrics | F6, Workflow E, rule 6 | M | ✅ | CP-07 |
-| 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ⬜ | CP-08 |
+| 8 | Administration, audit and security visibility | F8, S9, S10, §5.4–5.5, Workflow D | M | ✅ | CP-08 |
 | 9 | Privacy, retention and security hardening | S4, S6, S7, S8, rule 9 | M | ⬜ | CP-09 |
 | 10 | Release readiness (MVP acceptance) | §11 acceptance outcomes | M | ⬜ | CP-10 = **MVP ready** |
 
@@ -258,22 +258,23 @@ A checkpoint `CP-NN` is reached only when **all** of these are true:
 
 ## Step 8: Administration, audit and security visibility
 
-**Branch:** `step/08-admin-audit` · **Spec:** F8, S1 (disable), S9, S10, §5.4–5.5, Workflow D · **Acceptance:** AC-18, AC-20, AC-21 · **Pending decision:** P-005
+**Branch:** `step/08-admin-audit` · **Spec:** F8, S1 (disable), S9, S10, §5.4–5.5, Workflow D · **Acceptance:** AC-18, AC-20, AC-21 · **Decision:** P-005 → D-059
 
 **Tasks**
-- [ ] User administration: list and search, assign and remove roles, set source scope, disable and enable
-- [ ] Privilege rules: only a SuperAdministrator grants admin roles; no self-escalation; the last active SuperAdministrator is protected
-- [ ] `GET /api/v1/audit` (category, action, actor, target, period; paging)
-- [ ] `GET /api/v1/security/activity`: failed authentications, denials, repeated-failure aggregation by key prefix, user and IP
-- [ ] Audit completeness matrix enforced by tests; secrets never appear in audit or security records
+- [x] User administration: list and search, assign and remove roles, set source scope, disable and enable
+- [x] Privilege rules: only a SuperAdministrator grants admin roles; no self-escalation; the last active SuperAdministrator is protected
+- [x] `GET /api/v1/audit` (category, action, actor, target, period; paging)
+- [x] `GET /api/v1/security/activity`: failed authentications, denials, repeated-failure aggregation by key prefix, user and IP
+- [x] Audit completeness matrix enforced by tests (a functional test performs all 17 actions and finds each through `GET /audit`); secrets never appear in audit or security records
 
 **Tests:** unit (privilege rules) · functional (matrix, rules, audit queries, leak canaries) · integration (audit query performance and filters) · E2E (Workflow D: revoke a user and a source, then verify further access is denied).
 
-**Checkpoint CP-08**: ⬜ not reached
-- Date: — · Tag/commit: —
-- Verification: —
-- Coverage: —
-- Notes: —
+**Checkpoint CP-08**: ✅ reached
+- Date: 2026-12-22 · Tag: `cp-08` (local)
+- Verification: build 0 warnings / 0 errors (Debug and Release) · unit 1,277/1,277 · integration 167/167 · functional 445/445 (the authorization matrix now has 270 cases: 27 endpoints × 10 callers) · e2e 33/33 (Workflow D added) · smoke 7/7 against the Compose stack, with a smoke key and the dev operator's token.
+- Coverage: overall line 99.93% / branch 98.42% (gates 85/80) · critical Domain 100.00% / 99.66% · Ingestion 100.00% / 98.36% · Incidents 100.00% / 98.77% · Identity and access 99.90% / 96.49% · Audit writer 99.76% / 98.91% (gates 95/90).
+- Exit criteria checked: an administrator gives and takes access, and both work from the person's next request on, with the same token; only a SuperAdministrator touches admins, nobody changes themselves, and two simultaneous demotions leave one active SuperAdministrator; every audited action is recorded and found; neither view shows a key, a secret or a token, and nothing can change an audit record; Workflow D passes with real Keycloak sign-ins.
+- Notes: D-059 (Fastest: Keycloak's sign-in failures stay in Keycloak), D-060 and D-061 were decided by Claude (the user's standing instruction). IS-037 resolved; IS-038 to IS-041 logged. New dev user `e2e-newcomer`. Contract: every planned MVP endpoint now exists (hand-off §13).
 
 ---
 

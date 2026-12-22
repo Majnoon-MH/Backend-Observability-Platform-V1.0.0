@@ -352,8 +352,8 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 | Sources | `GET/POST /admin/sources` (list: `status`, `page`, `pageSize`), `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable`, `/enable`, `/revoke` | `sources.read` / `sources.manage` + MFA | 3 |
 | Source keys | `POST /admin/sources/{id}/keys` (secret returned once), `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its public `keyId`) | `sources.manage` + MFA | 3 |
 | Users | `GET /admin/users`, `GET /admin/users/{id}`, `PUT /admin/users/{id}/roles`, `PUT /admin/users/{id}/source-access`, `POST /admin/users/{id}/disable`, `/enable` | `users.read` / `users.manage` (+ `users.manage-privileged` for admin roles) + MFA | 8 |
-| Audit | `GET /audit` (filters: category, action, actor, target, period) | `audit.read` | 8 |
-| Security | `GET /security/activity` (failed authentications, denials, repeated-failure aggregation) | `security-events.read` | 8 |
+| Audit | `GET /audit` (`from`, `to`, `category`, `action`, `actorId`, `targetType`, `targetId`, paging; D-061) | `audit.read` | 8 |
+| Security | `GET /security/activity` (`from`, `to`, `action`, paging: totals per kind, busiest callers and addresses, entries; D-061) | `security-events.read` | 8 |
 | Health | `GET /health/live`, `GET /health/ready` (outside `/api/v1`, anonymous, no details) | none | 1 |
 | Docs | `GET /openapi/v1.json`, `/scalar` (Development only, unless configured) | none | 1 |
 
@@ -397,7 +397,8 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 - 🔐 marks permissions that also need an **MFA-authenticated token** (S3, D-037): the token's `amr` contains one of `Authentication:Mfa:AcceptedAmrValues` (default `otp`, `mfa`, `hwk`), or its `acr` is one of `AcceptedAcrValues` (default none). Keycloak requires OTP from every member of the `platform-admins` group and records it in `amr`, so the check happens in two places. Without it, the answer is `403 mfa-required`.
 - **Order of checks:** a disabled account (`403 account-disabled`), then a missing permission (`403 forbidden`), then a missing second factor (`403 mfa-required`). Each refusal is a security record (§9.6).
 - **Deny by default (D-038):** every endpoint declares its policy (`RequirePermission`, `RequireSignedInUser`, `RequireSourceApiKey` or `AllowAnonymous`). The fallback policy refuses any endpoint that doesn't, while requests that match no route still get `404`/`405`. A functional test fails if an endpoint has no policy or is missing from the authorization matrix.
-- **Privilege rules (Step 8):** only a SuperAdministrator can grant or revoke `Administrator` or `SuperAdministrator`. Nobody can change their own roles. The last active SuperAdministrator can't be removed or disabled.
+- **Privilege rules (D-060, `PrivilegeRules`):** nobody changes their own roles, source access or status. Only a SuperAdministrator (`users.manage-privileged`) grants or removes `Administrator` or `SuperAdministrator`, or changes anything about someone who holds one of them. Refusals are `403 forbidden` with the reason.
+- **The last SuperAdministrator (D-060):** a change that takes an active SuperAdministrator away first takes a transaction-level advisory lock, then counts the others; with none left it is `409 conflict`. Two simultaneous demotions are therefore handled one after the other, and `UnitOfWork.SaveChangesAsync` commits the transaction that holds the lock. An integration test runs that race.
 
 ### 9.3 Record-level access (S2, rule 8)
 - Every user has a **source scope**: all sources, or an explicit list. Every event, incident and metrics query and every incident command filters by it.
@@ -430,7 +431,8 @@ title              = "<short type> at <location> (<endpoint>)", missing parts le
 - Security failures are **aggregated in memory** per minute and per group (action, actor or presented key ID, target endpoint, reason, client IP) before they are written, so a flood of bad credentials can't become a flood of database writes (D-040). One row per group carries `occurrence_count`, the first time and the first correlation ID. At most 5,000 groups a minute are kept; the rest of that minute go into one anonymous overflow row per action. A hosted service writes finished minutes every 10 s and everything at shutdown, and keeps the data in memory if a write fails.
 - Reasons are fixed texts: tokens: `expired token`, `token not yet valid`, `wrong audience`, `wrong issuer`, `invalid signature`, `malformed token`, `invalid token`, `token could not be validated`, `token without a valid subject`; API keys: `malformed API key`, `unknown API key`, `wrong API key secret`, `revoked API key`, `expired API key`, `source disabled`, `source revoked`; denials: `missing permission <p>`, `<p> needs a multi-factor sign-in`, `account disabled`, `endpoint without access policy`; rate limiting: `rate limit exceeded` (actor: the source). The target of a denial is the endpoint as `METHOD /route/template`.
 - Audit and security records never contain tokens, API keys, secrets or raw payloads. Tests enforce this.
-- Sign-in failures at the identity provider live in Keycloak's event log (see P-005).
+- **Reading them (D-061):** `GET /audit` filters on indexed columns (period, category, actor, target) and pages newest first, with the total capped at 10,000. `GET /security/activity` adds `occurrence_count` over the period into totals per action and the ten busiest actors and client addresses. Neither can change anything, and the application role has no `UPDATE` or `DELETE` on `audit_log` anyway (§6.4).
+- Sign-in failures at the identity provider stay in Keycloak's event log (D-059).
 
 ### 9.7 Confidentiality and integrity (S7)
 - TLS terminates at the operator's reverse proxy, with HSTS and forwarded headers configured. The connection to the database uses TLS outside local development.

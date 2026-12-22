@@ -77,14 +77,14 @@ GRANT CONNECT ON DATABASE observability TO observability_app;
 | Setting | Value |
 |---|---|
 | `Bootstrap__SuperAdministratorSubject` | The `sub` of the person who becomes SuperAdministrator when they sign in, **only while no active SuperAdministrator exists**. In Keycloak, the user's ID. |
-| `Bootstrap__Users__<n>__Subject`, `__Roles__<m>`, `__AllSources`, `__SourceIds__<m>` | Optional initial roles and source scope, applied when that person signs in for the first time. Later changes go through user administration (Step 8). |
+| `Bootstrap__Users__<n>__Subject`, `__Roles__<m>`, `__AllSources`, `__SourceIds__<m>` | Optional initial roles and source scope, applied when that person signs in for the first time. Later changes go through user administration (`/api/v1/admin/users`). |
 
 1. Create the person in Keycloak, add them to `platform-admins`, and let them set up OTP.
 2. Set `Bootstrap__SuperAdministratorSubject` to their user ID and restart the API.
 3. They sign in; the grant is audited as `bootstrap.super_administrator_applied`. The setting can stay: it does nothing while an active SuperAdministrator exists, and it restores access if every SuperAdministrator is ever disabled.
 
 - People not listed get no roles: they can sign in and call `GET /api/v1/me`, nothing else.
-- Development (`appsettings.Development.json`) and the E2E stack give the dev realm's users their roles (`e2e-operator` Operator, `e2e-auditor` Auditor, `e2e-admin` and `e2e-admin-nootp` Administrator, `e2e-superadmin` SuperAdministrator).
+- Development (`appsettings.Development.json`) and the E2E stack give the dev realm's users their roles (`e2e-operator` Operator, `e2e-auditor` Auditor, `e2e-admin` and `e2e-admin-nootp` Administrator, `e2e-superadmin` SuperAdministrator). `e2e-newcomer` has none, to try user administration.
 
 ### 2.3 Security records and key usage (D-040)
 
@@ -123,7 +123,7 @@ The smoke test's ingestion round trip (TESTING.md §2.1) needs a source set asid
 1. Register a source named, for example, `Smoke checks`, and create a key for it (shown once).
 2. Give the key to the smoke run as `SMOKE_INGEST_KEY` (with `SMOKE_BASE_URL`). Each run stores one event in environment `smoke`.
 3. Without `SMOKE_INGEST_KEY`, that test is skipped and the smoke run stays read-only.
-4. To also check that a reported event can be found and opened (since Step 5), create a **smoke user**: an Operator whose source access is only the smoke source (user administration arrives in Step 8; until then use `Bootstrap:Users` with `AllSources=false` and the smoke source's ID). Sign it in just before the run and pass its access token as `SMOKE_ACCESS_TOKEN`. The smoke tests never sign in with a password (D-052). Without the token, the read-back test is skipped.
+4. To also check that a reported event can be found and opened (since Step 5), create a **smoke user**: an Operator whose source access is only the smoke source (`PUT /api/v1/admin/users/{id}/roles` and `…/source-access` after its first sign-in). Sign it in just before the run and pass its access token as `SMOKE_ACCESS_TOKEN`. The smoke tests never sign in with a password (D-052). Without the token, the read-back test is skipped.
 5. Smoke data is easy to find and filter out: environment `smoke`, event IDs starting with `smoke-`.
 
 ## 4. Summary metrics

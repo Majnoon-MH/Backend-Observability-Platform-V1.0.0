@@ -74,6 +74,9 @@ Every technical and product decision for this project is recorded here, so that 
 | D-056 | Time format on the wire | Responses write UTC as `+00:00` (System.Text.Json's format for `DateTimeOffset`); requests accept `Z` or any offset. Refines D-024's "with `Z`" | Recommended · Fastest | Claude | Accepted |
 | D-057 | Summary metrics contract | `GET /metrics/summary?from&to&sourceId&refresh`; the default period ends at the next whole minute so requests share a cache entry; zero-filled `eventsBySeverity` keyed by severity name; top 10 endpoints by Error + Critical, ties byte order; `p95Ms` (`percentile_cont`) with `sampleSize`; `period`, `generatedAt`, `fromCache` | Recommended · Cleanest | Claude | Accepted |
 | D-058 | Summary cache | HybridCache (in memory) for `Metrics:CacheSeconds` (default 30 s), keyed by the exact period, a hash of the scope and of the chosen sources; `refresh=true` recomputes and replaces the entry; the three aggregates run in one read-only REPEATABLE READ batch | Recommended · Fastest | Claude | Accepted |
+| D-059 | Keycloak sign-in failures | They stay in Keycloak's event log; the platform's security view shows only what its API refused (resolves P-005) | Fastest | Claude | Accepted |
+| D-060 | User administration rules | Roles and source access are replaced as a whole (`PUT`); only a SuperAdministrator changes admin roles or admins; nobody changes themselves; one active SuperAdministrator always stays, checked under an advisory lock; names ordered with PostgreSQL's language-neutral ICU collation | Recommended · Cleanest | Claude | Accepted |
+| D-061 | Audit and security queries | `GET /audit` (period, category, action, actor, target) newest first with a capped total; `GET /security/activity` adds the per-minute counts into totals and the ten busiest callers and addresses | Recommended · Cleanest | Claude | Accepted |
 
 ## Pending decisions (to ask the user when the step is reached)
 
@@ -83,7 +86,7 @@ Every technical and product decision for this project is recorded here, so that 
 | ~~P-002~~ | ~~Should Auditors see full exception details (stack traces)?~~ | Resolved by D-036 | No (least privilege); the user can still overrule it |
 | P-003 | Production hosting target | 10 | Docker Compose on a Linux VM behind a TLS reverse proxy (Recommended · Fastest). Kubernetes (Cleanest at large scale, more operational work). |
 | ~~P-004~~ | ~~CI system~~ | Resolved by D-028 | GitHub Actions |
-| P-005 | Show Keycloak sign-in failures inside the platform's security view? | 8 | Keep them in Keycloak's admin console and event log for the MVP (Fastest). Pull them in through the Keycloak Admin API so everything is in one place (Cleanest). |
+| ~~P-005~~ | ~~Show Keycloak sign-in failures inside the platform's security view?~~ | Resolved by D-059 | They stay in Keycloak for the MVP; pulling them in through the Keycloak Admin API (Cleanest) can follow in Phase 2 |
 | P-006 | Browser token handling for the future front-end | Hand-off / P1 | Backend-for-Frontend with cookies, so tokens never reach browser JavaScript (Recommended · Cleanest). Front-end in the browser using PKCE with tokens kept in memory (Fastest). |
 | P-007 | Where does the front-end code live? | When front-end work starts | A separate repository with its own CI; the contract is shared through OpenAPI and `hand-off.md` (Recommended · Cleanest). A `src/web/` folder in this repository (Fastest: shared docs and one history, but Node and .NET toolchains mixed in one repo). |
 
@@ -431,3 +434,29 @@ Every technical and product decision for this project is recorded here, so that 
 - **Decision:** `Microsoft.Extensions.Caching.Hybrid` (D-020's built-in HybridCache), in memory only, entries kept for `Metrics:CacheSeconds` (1–3,600, default 30; validated on start). The key is the exact period (UTC ticks), a hash of the person's scope (`all` or the sorted source IDs) and a hash of the chosen sources, so people with different scopes never share a result. `refresh=true` computes again and replaces the entry; `fromCache` tells whether this answer reused one, and `generatedAt` keeps the time it was computed. The three aggregates are sent as one batch in a read-only `REPEATABLE READ` transaction, so they describe the same snapshot. The transaction sets `work_mem` to 64 MB so the percentile's sort stays in memory, and the percentile reads `duration_sort` (`>= 0` exactly when there is a duration), so it comes from the duration index alone (ARCHITECTURE §7.6 has the measurements).
 - **Consequences:** each API instance has its own cache (D-018's scaling path: a distributed L2 later). Cached numbers can be up to `CacheSeconds` old, which the answer says.
 - **Rejected:** caching per person (two people with the same scope would compute the same numbers twice); no cache (every page view would run three aggregates over up to 30 days).
+
+### D-059: Keycloak sign-in failures stay in Keycloak (resolves P-005)
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 8) · **Labels:** Fastest
+- **Decision:** `GET /security/activity` shows what the platform's API refused: bad or expired tokens and API keys, missing permissions, missing second factors, rate limiting. Wrong passwords and wrong one-time codes never reach the API; they stay in Keycloak's event log and admin console. The OpenAPI description of the endpoint says so.
+- **Why not the Cleanest option now:** reading them needs a Keycloak service account with `view-events` (a second privileged credential in the API), polling, and mapping of another product's events, for information that administrators can already see. Nothing in the MVP's acceptance outcomes needs it. The audit log can take them later without a contract change (another `security.*` action).
+
+### D-060: User administration rules
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 8) · **Labels:** Recommended · Cleanest
+- **Decision:**
+  - `GET /admin/users` (`users.read`): optional `query` (part of the name or e-mail address, ignoring case; `%` and `_` are ordinary characters), `status`, `role`, paging. Ordered by name with PostgreSQL's `und-x-icu` collation, so the order doesn't depend on how a database was created. `GET /admin/users/{id}` adds the identity at the sign-in provider, the resulting permissions and the named sources.
+  - `PUT …/roles` and `PUT …/source-access` replace the whole set (`users.manage` with MFA). Sending the same set again is harmless. Unknown roles and unknown sources are `400` under their field; `allSources: true` with a list is refused.
+  - `POST …/disable` and `…/enable`: repeating one is `409 conflict`. A disabled person is refused from their next request on, even with a valid token.
+  - **Privilege rules** (`PrivilegeRules`, `403 forbidden` with the reason): nobody changes their own roles, source access or status; only a SuperAdministrator grants or removes Administrator or SuperAdministrator, or changes anything about someone who holds one of them.
+  - **One active SuperAdministrator always stays** (`409 conflict`). Because nobody can change themselves, this can only be broken by two people demoting each other at the same moment, so the count is read under a transaction-level PostgreSQL advisory lock, taken only for changes that remove an active SuperAdministrator.
+  - Every change writes its audit entry, with before and after, in the same transaction.
+- **Rejected:** `POST`/`DELETE` for single roles (two half-applied requests can leave a state nobody asked for, and the audit shows fragments); letting Administrators manage each other (one compromised administrator could lock out the rest); a database constraint for the last SuperAdministrator (PostgreSQL can't express it without a trigger that takes the same lock).
+
+### D-061: Audit and security queries
+- **Status:** Accepted · **By:** Claude · **Date:** 2026-12-22 (Step 8) · **Labels:** Recommended · Cleanest
+- **Decision:**
+  - `GET /audit` (`audit.read`): `from`/`to` as for events (default the last 24 hours, at most 30 days, echoed), `category` and `action` (repeat for several), `actorId`, `targetType` and `targetId` (needs `targetType`), paging; newest first; the total stops at 10,000 (`totalCountCapped`, as in D-051). Each entry has the actor with the name at that time, the target, `before`/`after` as JSON, the note, the outcome, the correlation ID and the client IP.
+  - `GET /security/activity` (`security-events.read`): the same period and paging, `action` limited to `security.*`. Failures are stored counted per minute (D-040), so `totals`, `topActors` and `topClientIps` add those counts: they count requests, not rows. All four totals are always present.
+  - Both views are read-only. No endpoint changes or deletes audit records, and the application's database role can't either (D-017).
+  - A functional test performs **every** audited action for real and finds it through `GET /audit`; a new action without such a proof fails the build.
+- **Consequences:** auditors see every source's records, whatever their source access: the audit log is about people and the platform, and it holds no event contents.
+- **Rejected:** free-text search over `before`/`after` (needs another index, invites putting data into the audit to search for it); an export endpoint (Phase 2).

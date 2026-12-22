@@ -15,7 +15,11 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 | ID | Title | Type | Severity | Status | Found (date · step · PC) |
 |---|---|---|---|---|---|
-| IS-037 | Drive C: of MEH-D filled up: Docker Desktop's engine stopped answering and no command could run | Env | High | Open (needs the user: free space on C:) | 2026-12-20 · Step 8 · MEH-D |
+| IS-041 | After the NuGet cache moved to D:, `reportgenerator` failed ("Run dotnet tool restore…") although `dotnet tool restore` succeeded, so `coverage.ps1` stopped before the gates | Env | Medium | Fixed (2026-12-22) | 2026-12-22 · Step 8 · MEH-D |
+| IS-040 | Three new Step 8 tests had wrong expectations (someone with two roles missing from a role filter, the outcome of a failed authentication, the parameter that a too-long period is reported under) | Bug (test) | Low | Fixed (2026-12-22, before commit) | 2026-12-22 · Step 8 · MEH-D |
+| IS-039 | `GET /admin/users` always failed: its ordering couldn't be translated to SQL | Bug | High | Fixed (2026-12-22, before release; found by the first integration run) | 2026-12-22 · Step 8 · MEH-D |
+| IS-038 | Docker Desktop didn't start after its disk image moved: "device /dev/sdd is not usable: device or resource busy" | Env | Medium | Fixed (2026-12-22: `wsl --shutdown`, then start Docker Desktop) | 2026-12-22 · Step 8 · MEH-D |
+| IS-037 | Drive C: of MEH-D filled up: Docker Desktop's engine stopped answering and no command could run | Env | High | Fixed (2026-12-22: Docker's disk, NuGet caches and scratch files moved to D:) | 2026-12-20 · Step 8 · MEH-D |
 | IS-036 | A plan test expected the summary's percentile to use the duration index on the 60,000-event seed; there the planner rightly reads the small table | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 7 · MEH-D |
 | IS-035 | The summary's 95th percentile took 6–8.6 s over 30 days at 1M events (whole-table scan, sort spilled to disk) | Bug (performance) | Medium | Fixed (2026-12-20, before commit); 30-day cold times left to Step 10 | 2026-12-20 · Step 7 · MEH-D |
 | IS-034 | Five new Step 6 tests had wrong expectations (a test model counted a re-sent event twice, a dictionary compared in order, list order and review timing assumed wrongly, a changed stored event) | Bug (test) | Low | Fixed (2026-12-20, before commit) | 2026-12-20 · Step 6 · MEH-D |
@@ -55,8 +59,38 @@ Every bug and every infrastructure, environment or tooling problem is logged her
 
 ## Details
 
+### IS-041: Local .NET tools still pointed at the old package folder
+- **Type:** Env · **Severity:** Medium · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 8, PC `MEH-D`
+- **Symptom:** `coverage.ps1` ran every test, then `dotnet tool run reportgenerator` answered `Run "dotnet tool restore" to make the "reportgenerator" command available`, right after a restore that reported success.
+- **Root cause:** The .NET CLI keeps the path of each local tool in `%USERPROFILE%\.dotnet\toolResolverCache`. The entries still named `C:\Users\…\.nuget\packages`, which moved to D: (IS-037). `restore` trusts the cache and doesn't repair the path.
+- **Fix:** The entries were repointed to the new folder, after checking that every target exists there (this also covers the tools of other projects on this PC). Deleting the folder and running `dotnet tool restore` in each project works too.
+- **Verification:** `dotnet tool run reportgenerator` and `dotnet-ef` run; `coverage.ps1` reports the gates.
+
+### IS-040: Wrong expectations in new Step 8 tests
+- **Type:** Bug (test) · **Severity:** Low · **Status:** Fixed (2026-12-22, before commit) · **Found:** 2026-12-22, Step 8, PC `MEH-D`
+- **Symptom:** Three failures in new tests: the role filter `Operator` also returned "Alice Admin"; `security.authentication_failed` had the outcome `Failure`, not `Denied`; a period of more than 30 days was explained under `to`, not `from`.
+- **Root cause:** The tests, not the product: Alice holds both Operator and Administrator, and the other two behave as documented since Steps 2 and 3.
+- **Fix:** The expectations were corrected; the hand-off now lists the `AuditOutcome` values with their meaning.
+- **Verification:** Integration and functional tiers green.
+
+### IS-039: The user list couldn't be ordered
+- **Type:** Bug · **Severity:** High · **Status:** Fixed (2026-12-22, before release) · **Found:** 2026-12-22, Step 8, PC `MEH-D`
+- **Symptom:** The first integration run of `UserQueries.ListAsync` threw `InvalidOperationException`: "The LINQ expression … could not be translated".
+- **Root cause:** `OrderBy(user => user.DisplayName.ToUpperInvariant())`. EF Core translates `ToUpper()` but not `ToUpperInvariant()`; it compiles, and unit tests with a fake port can't notice. (The analyzer rule CA1304/CA1311 rejects `ToUpper()` without a culture, which led to it.)
+- **Fix:** `EF.Functions.Collate(user.DisplayName, "und-x-icu")`: PostgreSQL's language-neutral ICU collation, with which case and accents only break ties, whatever the database's own collation (D-060).
+- **Verification:** `UserAdministrationTests.People_AreListedByName_AndFoundByPartOfTheirNameOrEmail_WithWildcardsTypedLiterally` (integration) and `UserAdministrationTests.TheList_IsSearchedByNameAndEmail_AndFilteredByStatusAndRole` (functional).
+
+### IS-038: Docker Desktop didn't start after the disk image moved
+- **Type:** Env · **Severity:** Medium · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-22, Step 8, PC `MEH-D`
+- **Symptom:** Docker Desktop reported `running wslexec … device /dev/sdd is not usable: device or resource busy`.
+- **Root cause:** The idle WSL virtual machine still had Docker's data disk attached from before the restart, so the new start couldn't mount it.
+- **Fix:** `wsl --shutdown` (stops every WSL distribution, so close other WSL work first), then start Docker Desktop. No data was lost.
+- **Verification:** `docker info` answers; every container tier ran afterwards.
+
 ### IS-037: Drive C: full on MEH-D
-- **Type:** Env · **Severity:** High · **Status:** Open (needs the user) · **Found:** 2026-12-20, Step 8, PC `MEH-D`
+- **Type:** Env · **Severity:** High · **Status:** Fixed (2026-12-22) · **Found:** 2026-12-20, Step 8, PC `MEH-D`
+- **Resolution (2026-12-22):** The user moved Docker Desktop's disk image to drive D:. With the user's approval, the NuGet package and HTTP caches and the working files moved to D: as well, and this project's untagged images were removed. Drive C: went from full to 46 GB free. Measured afterwards: this project uses about 4.5 GB in Docker (its development database and images); the largest part, about 19 GB of unnamed volumes, belongs to another project and was not touched.
+- **To keep it from coming back:** check free space before heavy Docker runs, and remove this project's untagged images at each checkpoint (`docker image prune` also touches other projects; list with `docker images -f dangling=true` and remove this project's by ID). Docker's disk file grows but never shrinks by itself.
 - **Symptom:** During Step 8, every container test failed with `DockerUnavailableException`, `docker info` and `docker version` hung for minutes, and then no shell command could start at all: "this computer's disk is full (ENOSPC) on the volume holding C:\Users\mehdm\AppData\Local\Temp\claude".
 - **Root cause (likely):** Drive C: ran out of space. Docker Desktop keeps its VM disk (`docker_data.vhdx`/WSL) on C:, so when it can't grow, the engine stops answering. Today's work added to it: about ten image builds of the API (old layers and build cache stay until pruned), a Compose database with 1,000,000 seeded events (about 700 MB in its volume), Testcontainers runs, and a Docker Desktop update that was downloaded in the background. Another project's test runs used the same Docker VM.
 - **What is needed (the user's call; nothing was deleted):** free space on C:, for example by removing unused Docker data from Docker Desktop (Troubleshoot → Clean / purge data, or `docker builder prune` and `docker image prune` once the engine answers; both remove only data that can be rebuilt, but they also affect the other project's images), by moving Docker Desktop's disk image to drive D: (Settings → Resources → Advanced → Disk image location), or by freeing other space on C:. Then restart Docker Desktop if `docker info` still hangs.

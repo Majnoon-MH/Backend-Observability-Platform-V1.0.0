@@ -69,6 +69,9 @@ Before a checkpoint is reached, build that area against **mocks** that follow th
 | D-055 | Incident list filters and orders, `allowedNextStatuses`, `expectedVersion` with `409` answers, history newest first | Decided |
 | D-056 | Response times are UTC written as `+00:00`; parse them as ISO-8601 | Decided |
 | D-057 | Summary metrics: default period ends at the next whole minute, zero-filled severities, top 10 failing endpoints, p95 with sample size | Decided |
+| D-059 | Failed sign-ins at Keycloak are not in the security view; they stay in Keycloak | Decided |
+| D-060 | User administration: whole sets with `PUT`, only a SuperAdministrator changes admins, nobody changes themselves, one SuperAdministrator always stays | Decided |
+| D-061 | Audit and security views: period of at most 30 days, newest first, totals capped at 10,000; security numbers count requests | Decided |
 | **P-006** | **Token handling in the browser:** BFF with cookies (Recommended · Cleanest) or browser-only front-end with PKCE and tokens in memory (Fastest) | **Open: ask the user before building auth** |
 | **P-007** | **Where the front-end code lives:** separate repository (Recommended · Cleanest) or `src/web/` in this repository (Fastest) | **Open: ask the user first** |
 
@@ -142,9 +145,9 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 | **Incidents** list | `GET /incidents` | `incidents.read` | CP-06 ✅ |
 | **Incident details** | `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history`, `POST /incidents/{id}/status-changes` | `incidents.read` / `incidents.read-history` / `incidents.change-status` | CP-06 ✅ |
 | Admin: **Sources** | `GET/POST /admin/sources`, `GET /admin/sources/{id}`, `POST /admin/sources/{id}/disable` `…/enable` `…/revoke`, `POST /admin/sources/{id}/keys`, `POST /admin/sources/{sourceId}/keys/{id}/revoke` (the key's `id`, not its `keyId`) | `sources.read` / `sources.manage` | CP-03 ✅ |
-| Admin: **Users** | `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable` `…/enable` | `users.read` / `users.manage` (`users.manage-privileged` for admin roles) | CP-08 |
-| Admin: **Audit** | `GET /audit` | `audit.read` | CP-08 |
-| Admin: **Security activity** | `GET /security/activity` | `security-events.read` | CP-08 |
+| Admin: **Users** | `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable` `…/enable` | `users.read` / `users.manage` (`users.manage-privileged` for admin roles) | CP-08 ✅ |
+| Admin: **Audit** | `GET /audit` | `audit.read` | CP-08 ✅ |
+| Admin: **Security activity** | `GET /security/activity` | `security-events.read` | CP-08 ✅ |
 
 ## 9. Product rules the UI must reflect
 
@@ -190,7 +193,13 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 **Administration (F7, F8, Workflow D)**
 - A new API key is shown **once** in the response to `POST …/keys`. Display it with a copy button and a clear "you won't see it again" warning, and never store it.
 - Disabling, revoking and role changes are sensitive. Use confirmation dialogs; the backend audits them.
-- Only a SuperAdministrator may grant or remove Administrator or SuperAdministrator. Nobody can change their own roles. The last SuperAdministrator can't be removed (the API returns `409`).
+- **Users (real since CP-08, D-060):** people appear after their first sign-in, without roles; there is no invitation. The list filters by `query` (part of the name or e-mail address), `status` and `role`, and is ordered by name. Every change answers with the updated person.
+  - `PUT …/roles` and `PUT …/source-access` **replace** the whole set, so send everything the person should have. Changes work from the person's next request on, without a new sign-in.
+  - Only a SuperAdministrator may grant or remove Administrator or SuperAdministrator, or change anything about someone who has one of those roles. Nobody can change their own roles, source access or status. Hide or disable those controls; the API answers `403 forbidden` with the reason in `detail`.
+  - `409 conflict`: disabling a disabled person (or enabling an active one), or taking away the last active SuperAdministrator. Reload and show `detail`.
+  - Roles that need a second factor (`x-requires-mfa`) are useless to someone who isn't in Keycloak's `platform-admins` group: tell the administrator to add them there too (the platform can't, and doesn't know).
+- **Audit (real since CP-08, D-061):** always show the echoed period (default the last 24 hours, at most 30 days) and "10,000+" when `totalCountCapped`. `actor.display` is the name **at that time**. `before` and `after` are small JSON objects whose fields depend on the action: show them as a generic list of changed fields. Link `target` to the source, incident or user when its type is `source`, `incident` or `user`; `targetId` in a search needs `targetType`. Entries never contain secrets, and nothing can be edited or deleted.
+- **Security activity (real since CP-08):** the numbers in `totals`, `topActors` and `topClientIps` count **requests**; one entry in `items` stands for `occurrenceCount` refusals within one minute. An `Anonymous` actor's `id` is the key ID that was presented, or `null`. Don't call it "sign-in failures": wrong passwords are only in Keycloak (D-059).
 - **Sources (real since CP-03):** the list is ordered by name (ignoring case) and can be filtered with `?status=Active|Disabled|Revoked` and paged. `activeKeyCount` counts keys that are neither revoked nor expired. Disable and enable are reversible; **revoke is permanent** and revokes every key of the source (confirm with the source name). Every action returns the updated source details. A key's `status` is `Active`, `Expired` or `Revoked`; an expiry (`expiresAt`) is optional and must be in the future. Revoking a key or disabling a source takes effect on the source's next request.
 - **Source names** are 1 to 100 characters: ASCII letters and digits, space, `.`, `_` and `-`, starting with a letter or digit (surrounding spaces are trimmed and inner runs of spaces collapsed). They are **unique ignoring case**: `Orders API` and `orders api` can't both exist (a duplicate returns `409`). Descriptions are up to 500 characters, key labels up to 100. A source has at most 10 usable keys at a time.
 
@@ -276,6 +285,40 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 { "id": "0193…", "keyId": "kQ7x2mP9aB3cD4eF", "apiKey": "obs_kQ7x2mP9aB3cD4eF_…", "label": "orders-api prod",
   "createdAt": "…", "expiresAt": null }
 
+// GET /api/v1/admin/users?query=dana&status=Active&role=Operator&page=1&pageSize=50   (real since CP-08)
+{ "items": [ { "id": "0193…", "displayName": "Dana Operator", "email": "dana@example.com", "status": "Active",
+               "roles": ["Operator"], "allSources": false, "sourceCount": 2, "createdAt": "…", "lastSeenAt": "…" } ],
+  "page": 1, "pageSize": 50, "totalCount": 1, "totalPages": 1 }
+
+// GET /api/v1/admin/users/{id}; also the response of every change below (200)
+{ "id": "0193…", "displayName": "Dana Operator", "email": "dana@example.com",
+  "issuer": "https://…/realms/observability", "subject": "6a0e…", "status": "Active",
+  "roles": ["Operator"], "permissions": ["events.read", "…"], "allSources": false,
+  "sources": [ { "id": "0193…", "name": "Orders API", "status": "Active" } ],   // empty when allSources is true
+  "createdAt": "…", "lastSeenAt": "…", "statusChangedAt": null, "statusChangedByUserId": null }
+
+// PUT /api/v1/admin/users/{id}/roles           body: { "roles": ["Operator", "Auditor"] }                    ([] removes them all)
+// PUT /api/v1/admin/users/{id}/source-access   body: { "allSources": false, "sourceIds": ["0193…"] }   (true: leave sourceIds out)
+// POST /api/v1/admin/users/{id}/disable and …/enable: no body
+
+// GET /api/v1/audit?from=…&to=…&category=Administration&action=user.roles_changed&actorId=…&targetType=user&targetId=…&page=1&pageSize=50
+// (real since CP-08; targetType: incident, source, source_key, user, endpoint; the actions are listed in ARCHITECTURE §9.6)
+{ "period": { "from": "…", "to": "…" },
+  "items": [ { "id": "0193…", "occurredAt": "…", "category": "Administration", "action": "user.roles_changed",
+               "actor": { "type": "User", "id": "0193…", "display": "Ada Administrator" },
+               "target": { "type": "user", "id": "0193…" },
+               "before": { "roles": [] }, "after": { "roles": ["Operator"] }, "note": null,
+               "outcome": "Success", "correlationId": "c0a8…", "clientIp": "203.0.113.7", "occurrenceCount": 1 } ],
+  "page": 1, "pageSize": 50, "totalCount": 1, "totalPages": 1, "totalCountCapped": false }
+
+// GET /api/v1/security/activity?from=…&to=…&action=security.access_denied&page=1&pageSize=50   (real since CP-08)
+{ "period": { "from": "…", "to": "…" },
+  "totals": { "security.authentication_failed": 72, "security.access_denied": 3, "security.mfa_required": 1, "security.rate_limited": 0 },
+  "topActors": [ { "type": "Anonymous", "id": "kQ7x2mP9aB3cD4eF", "display": null, "count": 65 } ],   // at most 10
+  "topClientIps": [ { "clientIp": "198.51.100.9", "count": 65 } ],                                     // at most 10
+  "items": [ … ],   // as in GET /audit, with occurrenceCount > 1 for repeats within a minute
+  "page": 1, "pageSize": 50, "totalCount": 5, "totalPages": 1, "totalCountCapped": false }
+
 // ProblemDetails
 { "type": "urn:observability:problem:validation-failed", "code": "validation-failed",
   "title": "One or more validation errors occurred.", "status": 400,
@@ -292,6 +335,7 @@ Present open questions to the user with the **Recommended / Cleanest / Fastest**
 - `Role`: `Operator`, `Auditor`, `Administrator`, `SuperAdministrator`
 - `AuditCategory`: `Incident`, `Administration`, `Security`
 - `ActorType`: `User`, `Source`, `System`, `Anonymous`
+- `AuditOutcome`: `Success`, `Failure` (a failed authentication), `Denied` (a refused request)
 
 ## 11. Local development environment (available since CP-01)
 
@@ -311,7 +355,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | OpenAPI document / UI (Development) | `http://localhost:8080/openapi/v1.json` / `http://localhost:8080/scalar` |
 | Keycloak | `http://localhost:8081` (realm `observability`) |
 
-- **Dev test users** (dev realm only, never valid anywhere else): `e2e-operator` (Operator), `e2e-auditor` (Auditor), `e2e-admin` (Administrator), `e2e-superadmin` (SuperAdministrator) and `e2e-admin-nootp` (Administrator without a second factor, to see `mfa-required`). Their passwords are in `properties/docker/keycloak/realm-observability.dev.json`. Their platform roles come from the backend's development settings (`appsettings.Development.json`, `Bootstrap`) on first sign-in; roles live in the platform, not in Keycloak.
+- **Dev test users** (dev realm only, never valid anywhere else): `e2e-operator` (Operator), `e2e-auditor` (Auditor), `e2e-admin` (Administrator), `e2e-superadmin` (SuperAdministrator), `e2e-admin-nootp` (Administrator without a second factor, to see `mfa-required`) and, since CP-08, `e2e-newcomer` (no roles until an administrator gives them some). Their passwords are in `properties/docker/keycloak/realm-observability.dev.json`. Their platform roles come from the backend's development settings (`appsettings.Development.json`, `Bootstrap`) on first sign-in; roles live in the platform, not in Keycloak.
 - **One-time codes for the dev admins:** `e2e-admin` and `e2e-superadmin` are in `platform-admins`, so Keycloak asks for a TOTP code. Add them to an authenticator app as a manual key (TOTP, SHA-1, 6 digits, 30 s): `e2e-admin` → `IUZEKQLENVUW4VDPORYFGZLDOJSXIMRQGI3HQ`, `e2e-superadmin` → `IUZEKU3VOBSXEVDPORYFGZLDOJSXIMRQGI3HQ` (dev realm only).
 - **CORS:** the API allows `http://localhost:5173` and `http://localhost:3000` in development (config `Cors:AllowedOrigins`).
 - **Ports:** host ports are set in `properties/docker/.env` (`API_PORT`, `KEYCLOAK_PORT`, `POSTGRES_PORT`). On some Windows PCs the OS reserves port ranges, so binding fails with "forbidden by its access permissions" (backend issue IS-007). On the main dev PC, **5173 is currently reserved**, so run the dev server on **3000**, which is also registered in Keycloak and CORS. If you need another origin, ask in §14.
@@ -338,6 +382,7 @@ docker compose -f properties/docker/compose.yaml down                  # stop (d
 | 2026-12-20 | CP-05 | **Events are real:** `GET /api/v1/events` and `GET /api/v1/events/{id}` (§8, rules in §9, payloads in §10). Compared with the planned sketch: list items add `exceptionType`; the response adds `totalCountCapped` (the count stops at 10,000); `environment` and other optional fields are `null` when the sender gave none; `incidentId` stays `null` until CP-06; several values are sent by repeating a parameter; `sort` is `Newest` or `Longest`. Without `events.read-exception-details`, `exception.message` and `exception.stackTrace` are `null` and `exceptionDetailsHidden` is `true`. **Correction:** response times are UTC written as `+00:00`, not `Z` (§6, since CP-03; backend IS-029). New `GET /api/v1/me/sources` for the source picker (§9, §10; D-053). Seed script for realistic data (§11). |
 | 2026-12-20 | CP-06 | **Incidents are real:** `GET /api/v1/incidents`, `GET /incidents/{id}`, `GET /incidents/{id}/events`, `GET /incidents/{id}/history` and `POST /incidents/{id}/status-changes` (§8; rules in §9; payloads in §10; D-055). Compared with the sketch: list responses are paged objects; details add `statusChangedAt`, `statusChangedBy` and `allowedNextStatuses`; `exceptionType`, `location`, `environment` and `endpoint` are `null` when unknown; the related-events list has `totalCountCapped`. Event list items now carry their `incidentId` for new exception events. The seed script also creates incidents. |
 | 2026-12-20 | CP-07 | **Summary metrics are real:** `GET /api/v1/metrics/summary` (§8, rules in §9, payload in §10; D-057, D-058). As sketched, plus: the default period ends at the next whole minute; `sourceId` narrows the summary to some of your sources; `refresh=true` recomputes; `p95Ms` is `null` without durations; ties among failing endpoints are ordered by name, byte by byte. |
+| 2026-12-22 | CP-08 | **User administration, audit and security views are real:** `GET /admin/users`, `GET /admin/users/{id}`, `PUT …/roles`, `PUT …/source-access`, `POST …/disable`, `…/enable`, `GET /audit` and `GET /security/activity` (§8; rules in §9; payloads in §10; D-059 to D-061). Every planned MVP endpoint now exists. New dev user `e2e-newcomer` without any roles (§11), to try giving someone access; **recreate the local volume once** so that Keycloak imports it. |
 
 ## 14. Open requests (front-end → backend)
 
