@@ -14,6 +14,32 @@ A self-hosted service that collects operational events from backend applications
 
 The reasons behind each choice are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## Screenshots
+
+Taken on 2026-12-22 from the development stack with sample data (`seed.ps1`). The sign-in page and the coverage report are browser screenshots. The terminal images are drawn from the real output of the commands, with the test run shortened to its results. There is no web front-end yet, so the API is shown through its answers.
+
+**The development stack** (host ports are set per PC in `properties/docker/.env`)
+
+![The API, Keycloak and PostgreSQL running in Docker Compose](docs/images/stack.png)
+
+**Sign-in with Keycloak**
+
+![Sign-in page of the development realm](docs/images/sign-in.png)
+
+**Repeated failures, grouped into incidents that people review**
+
+![Incidents with source, severity, status and number of occurrences](docs/images/incidents.png)
+
+**Operational summary: events by severity, the most failing endpoints, the 95th percentile of the request duration**
+
+![Summary of the last 14 days](docs/images/summary.png)
+
+**Tests and coverage**
+
+![Unit, integration and functional tests passed, and every coverage gate met](docs/images/tests.png)
+
+![Coverage report: 99.9% of lines and 97.9% of branches](docs/images/coverage.png)
+
 ## Repository layout
 
 ```text

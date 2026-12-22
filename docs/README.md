@@ -27,6 +27,7 @@ This folder is the project's **memory**. Everything needed to continue on anothe
 | [THREAT-MODEL.md](THREAT-MODEL.md) | What could go wrong, the mitigation and the test for each, accepted risks | A new endpoint, data flow or external system |
 | [OPERATIONS.md](OPERATIONS.md) | Running the backend: settings, production on one server, backup and restore, rotating keys | Anything an operator must do changes |
 | [api/openapi.json](api/openapi.json) | The API contract, frozen as `v1` (D-066) | An intended contract change: `properties/scripts/openapi.ps1`, plus a hand-off §13 row |
+| [images/](images/) | Screenshots shown in the root [README.md](../README.md) | What they show changes visibly |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes: what each version brings and what an operator must know | Every release |
 
 ## New PC setup

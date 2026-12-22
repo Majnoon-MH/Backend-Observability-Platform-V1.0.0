@@ -14,6 +14,21 @@ Template:
 
 ---
 
+## 2026-12-22: Session 10 · PC MEH-D · after `v1.0.0` · branch docs/readme-screenshots
+
+**Done** (at the user's request)
+- **Screenshots** of the running stack, the sign-in page, the API's answers, the tests and the coverage in the root README (`docs/images/`).
+- **A zip of the repository**, ready to push: a clean clone with the whole history, every branch and every tag, without local files such as `.env`.
+- **Cleanup on this PC:** this project's containers and sample database, leftover test databases of another project, unused images, the whole build cache, unused NuGet packages and temporary files.
+
+**State at end:** `main` holds the release plus this README; the code is that of `v1.0.0`. The Compose stack doesn't exist at the moment: `docker compose … up -d --build --wait` creates it with an empty database, and `seed.ps1` fills it.
+
+**Next:** the user pushes to GitHub (D-028), then their choice (ROADMAP "Next action").
+
+**Open questions for the user:** those of session 9 (2: the files inside Docker's disk are gone, but its image on D: only shrinks when it is compacted with Docker stopped).
+
+---
+
 ## 2026-12-22: Session 9 · PC MEH-D · Step 10 → CP-10, `v1.0.0` · branch step/10-release
 
 **Done**
