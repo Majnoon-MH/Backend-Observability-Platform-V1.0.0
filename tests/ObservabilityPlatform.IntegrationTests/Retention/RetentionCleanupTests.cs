@@ -44,7 +44,7 @@ public sealed class RetentionCleanupTests(PostgresServerFixture server)
         var entry = await context.AuditLog.SingleAsync(candidate => candidate.Action == AuditActions.RetentionCleanup, Cancel);
         entry.Category.ShouldBe(AuditActions.CategoryOf(AuditActions.RetentionCleanup));
         (entry.ActorType, entry.ActorDisplay, entry.Outcome).ShouldBe((ActorType.System, AuditActor.System.Display, AuditOutcome.Success));
-        entry.Note.ShouldBe("Approved by Dana Data, run as database role observability");
+        entry.Note.ShouldBe($"Approved by Dana Data, run as database role {new NpgsqlConnectionStringBuilder(database.OwnerConnectionString).Username}");
         entry.After.ShouldBe("""{"events": 2, "incidents": 1, "legalHolds": 0, "auditRecords": 1, "incidentStatusChanges": 1}""");
         (await RunAsync(database, commit: true)).Values.ShouldAllBe(removed => removed == 0, "nothing is left to remove");
     }
