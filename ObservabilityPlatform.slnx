@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ObservabilityPlatform.Api/ObservabilityPlatform.Api.csproj" />
+    <Project Path="src/ObservabilityPlatform.Application/ObservabilityPlatform.Application.csproj" />
+    <Project Path="src/ObservabilityPlatform.Contracts/ObservabilityPlatform.Contracts.csproj" />
+    <Project Path="src/ObservabilityPlatform.Domain/ObservabilityPlatform.Domain.csproj" />
+    <Project Path="src/ObservabilityPlatform.Infrastructure/ObservabilityPlatform.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ObservabilityPlatform.E2ETests/ObservabilityPlatform.E2ETests.csproj" />
+    <Project Path="tests/ObservabilityPlatform.FunctionalTests/ObservabilityPlatform.FunctionalTests.csproj" />
+    <Project Path="tests/ObservabilityPlatform.IntegrationTests/ObservabilityPlatform.IntegrationTests.csproj" />
+    <Project Path="tests/ObservabilityPlatform.SmokeTests/ObservabilityPlatform.SmokeTests.csproj" />
+    <Project Path="tests/ObservabilityPlatform.Testing/ObservabilityPlatform.Testing.csproj" />
+    <Project Path="tests/ObservabilityPlatform.UnitTests/ObservabilityPlatform.UnitTests.csproj" />
+  </Folder>
+</Solution>
