@@ -1,0 +1,50 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.nupkg
+*.snupkg
+
+# Test results and coverage
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+coverage.json
+coverage.info
+coverage.*.xml
+StrykerOutput/
+
+# IDEs and editors
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Secrets and local environment (commit *.example files instead)
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+appsettings.*.local.json
+secrets.json
+
+# What belongs to one production server (docs/OPERATIONS.md, section 6)
+properties/docker/production/backups/
+properties/docker/production/certs/
+properties/docker/production/realm/
+
+# Claude Code local settings (shared settings stay versioned)
+.claude/settings.local.json
